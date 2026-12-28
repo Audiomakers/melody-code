@@ -61,6 +61,7 @@ public:
     int fitPitch(int pitch, int tick) const;             // nearest note of the scale; on a strong beat, of the chord
     void togglePhraseLock(int);
     bool anyPhraseLocked() const;
+    void setHumanize(int level);                         // HUMANIZAR: live, the notes on screen stay on the grid
     void randomize();                                    // ALEATÓRIO: style, vibe, sound and knob levels drawn, then GERAR
 
     // ---- LINK (Chord Code -> Melody Code)
@@ -73,6 +74,7 @@ public:
     struct LinkFollow { bool keyScale { true }, chords { true }, bars { true }, style { false }; } follow;
     bool linkDrives() const { return channel.load() > 0 && linkStatus() != LinkStatus::off && haveLink; }   // GERAR uses Chord Code's loop
     LinkStatus linkStatusFor(int channel) const;
+    void pollLink() { timerCallback(); }                 // read the LINK file now (tests)
     juce::String linkSummary(int channel) const;         // "Chord Code · Cm9 · 92 BPM" or "sem sinal"
 
     // ---- FX page and mixer

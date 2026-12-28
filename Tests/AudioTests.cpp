@@ -256,11 +256,43 @@ int main() {
     }
     // MC_SNAPSHOT=<png>: picture of the editor (and of the settings panel next to it)
     if (const char* shot = std::getenv("MC_SNAPSHOT")) {
+        const float shotScale = std::getenv("MC_SNAPSHOT_SCALE") ? (float) std::atof(std::getenv("MC_SNAPSHOT_SCALE")) : 1.0f;
+        if (std::getenv("MC_SNAPSHOT_LINK")) {   // a fake Chord Code on channel 1, so the LINK look shows
+            AudioMakersLink::LinkState st;
+            st.source = "Chord Code"; st.sourceVersion = "2.0.0"; st.instance = "snapshot"; st.updated = juce::Time::currentTimeMillis(); st.serial = 7;
+            st.key = 0; st.keyName = "C"; st.scale = "naturalMinor"; st.scaleName = "Menor natural"; st.scaleNotes = { 0, 2, 3, 5, 7, 8, 10 };
+            st.bpm = 92; st.bars = 4; st.loopBeats = 16; st.style = "rnb";
+            auto chord = [](double a, double l, const char* n, int root, std::vector<int> notes, const char* deg, const char* fn) {
+                AudioMakersLink::LinkChord c; c.start = a; c.length = l; c.name = n; c.root = root; c.notes = notes; c.bass = notes.front(); c.degree = deg; c.function = fn; return c; };
+            st.chords = { chord(0, 4, "Cm9", 0, { 48, 55, 58, 62, 63 }, "i", "tonic"), chord(4, 2, "Abmaj7", 8, { 44, 55, 60, 63 }, "VI", "tonic"),
+                          chord(6, 2, "Bb6", 10, { 46, 55, 58, 62 }, "VII", "dominant"), chord(8, 4, "Fm9", 5, { 41, 56, 60, 63, 67 }, "iv", "subdominant"),
+                          chord(12, 2, "Abmaj7", 8, { 44, 55, 60, 63 }, "VI", "tonic"), chord(14, 1, "G7sus", 7, { 43, 53, 60, 62 }, "V", "dominant"),
+                          chord(15, 1, "G7", 7, { 43, 53, 59, 62 }, "V", "dominant") };
+            AudioMakersLink::write(1, st);
+            p.setLinkChannel(1);
+            juce::Thread::sleep(500);
+            p.pollLink();
+            p.generateAll();
+        }
         std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
-        auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.0f);
+        ed->setSize(1600, 1000);
+        auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, shotScale);
         juce::PNGImageFormat png;
         juce::File file { juce::String(shot) }; file.deleteFile(); juce::FileOutputStream out(file);
         png.writeImageToStream(img, out);
+        if (auto* me = dynamic_cast<MelodyCodeEditor*>(ed.get())) {
+            me->showFxPage(true);
+            juce::File f = file.getSiblingFile(file.getFileNameWithoutExtension() + "-fx.png"); f.deleteFile();
+            juce::FileOutputStream o(f);
+            png.writeImageToStream(ed->createComponentSnapshot(ed->getLocalBounds(), true, shotScale), o);
+            me->showFxPage(false);
+        }
+        {
+            WelcomePanel welcome;
+            juce::File f = file.getSiblingFile(file.getFileNameWithoutExtension() + "-welcome.png"); f.deleteFile();
+            juce::FileOutputStream o(f);
+            png.writeImageToStream(welcome.createComponentSnapshot(welcome.getLocalBounds(), true, shotScale), o);
+        }
         // the settings and license panels on their own, next to the editor picture
         UpdateStatus update;
         SettingsPanel settings(p, update, {}, {}, {});
@@ -270,7 +302,7 @@ int main() {
         for (auto [panel, suffix] : { std::pair<juce::Component*, const char*> { &settings, "-settings.png" }, { &licensePanel, "-license.png" } }) {
             juce::File f = file.getSiblingFile(file.getFileNameWithoutExtension() + suffix); f.deleteFile();
             juce::FileOutputStream o(f);
-            png.writeImageToStream(panel->createComponentSnapshot(panel->getLocalBounds(), true, 1.0f), o);
+            png.writeImageToStream(panel->createComponentSnapshot(panel->getLocalBounds(), true, shotScale), o);
         }
         return 0;
     }

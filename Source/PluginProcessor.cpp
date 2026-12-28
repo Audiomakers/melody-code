@@ -561,6 +561,13 @@ void MelodyCodeProcessor::togglePhraseLock(int i) {
     sendChangeMessage();
 }
 
+void MelodyCodeProcessor::setHumanize(int level) {
+    current.humanize = juce::jlimit(0, 4, level);
+    auto p = shown;
+    p.settings.humanize = current.humanize;
+    publish(std::move(p), false, false);
+}
+
 void MelodyCodeProcessor::randomize() {
     juce::Random r;
     current.style = (mc::Style) (1 + r.nextInt((int) mc::Style::count - 1));

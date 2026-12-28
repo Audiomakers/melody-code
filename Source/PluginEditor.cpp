@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 #include "EmbeddedFonts.h"
+#include "Sets.h"
+#include <MelodyCodeManual.h>
 
 namespace {
 const char* noteNames[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -54,23 +56,6 @@ juce::Array<juce::File> dragFolders() {
     return ascii;
 }
 bool isBlack(int m) { const int pc = m % 12; return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10; }
-}
-
-namespace Theme {
-juce::Font font(float h, bool bold) {
-    static auto regular = juce::Typeface::createSystemTypefaceFor(EmbeddedFonts::interRegular, EmbeddedFonts::interRegularSize);
-    static auto heavy = juce::Typeface::createSystemTypefaceFor(EmbeddedFonts::interBold, EmbeddedFonts::interBoldSize);
-    return juce::Font(juce::FontOptions(bold ? heavy : regular).withHeight(h));
-}
-juce::Font semi(float h) {
-    static auto face = juce::Typeface::createSystemTypefaceFor(EmbeddedFonts::interSemiBold, EmbeddedFonts::interSemiBoldSize);
-    return juce::Font(juce::FontOptions(face).withHeight(h));
-}
-juce::Font label(float h) { return semi(h).withExtraKerningFactor(AMUI::kerningLabel); }
-juce::Font button(float h) { return semi(h).withExtraKerningFactor(AMUI::kerningButton); }
-juce::ColourGradient accent(juce::Rectangle<float> r) {
-    return juce::ColourGradient(acc, r.getX(), r.getY(), acc2, r.getRight(), r.getBottom(), false);
-}
 }
 
 // ---------------------------------------------------------------- look and feel
@@ -130,10 +115,6 @@ void MelodyLook::drawLinearSlider(juce::Graphics& g, int x, int y, int w, int h,
 }
 
 // ---------------------------------------------------------------- small widgets
-Segmented::Segmented(std::initializer_list<const char*> o) {
-    for (auto* x : o) options.add(juce::String::fromUTF8(x));
-    setMouseCursor(juce::MouseCursor::PointingHandCursor);
-}
 
 // Hover explanations: a small dark card with the accent border, wrapped to a readable width.
 namespace { juce::TextLayout tooltipLayout(const juce::String& text) {
@@ -157,29 +138,6 @@ void MelodyLook::drawTooltip(juce::Graphics& g, const juce::String& text, int w,
     tooltipLayout(text).draw(g, r.reduced(14, 10));
 }
 
-void Segmented::paint(juce::Graphics& g) {
-    auto r = getLocalBounds().toFloat();
-    g.setColour(Theme::bg);
-    g.fillRoundedRectangle(r, AMUI::Size::radiusControl);
-    g.setColour(Theme::line);
-    g.drawRoundedRectangle(r.reduced(0.5f), AMUI::Size::radiusControl, 1.0f);
-    const float w = (r.getWidth() - 6) / (float) options.size();
-    for (int i = 0; i < options.size(); ++i) {
-        auto c = juce::Rectangle<float>(3 + w * (float) i, 3, w, r.getHeight() - 6);
-        if (i == selected) {
-            g.setGradientFill(Theme::accent(c));
-            g.fillRoundedRectangle(c, 7);
-        }
-        g.setColour(i == selected ? Theme::ink : Theme::mute);
-        g.setFont(Theme::button(12.0f));
-        g.drawText(options[i], c, juce::Justification::centred);
-    }
-}
-
-void Segmented::mouseDown(const juce::MouseEvent& e) {
-    const int i = juce::jlimit(0, options.size() - 1, (int) ((float) e.x / (float) getWidth() * (float) options.size()));
-    if (i != selected) { selected = i; repaint(); if (onChange) onChange(i); }
-}
 
 // Audio Makers UI buttons: same corner (10) and the same 13 px SemiBold label for every size; only GERAR is the hero.
 void ActionButton::paintButton(juce::Graphics& g, bool over, bool down) {
@@ -297,10 +255,12 @@ void ModalOverlay::rescale(juce::Rectangle<int> bounds, float scale) {
 void ModalOverlay::layoutPanel() {
     if (!content) return;
     const float ease = 1.0f - std::pow(1.0f - reveal, 3.0f);
-    const float w = (float) content->getWidth() * uiScale, h = (float) content->getHeight() * uiScale;
+    // a tall panel (settings) shrinks to fit the window
+    const float fit = juce::jmin(uiScale, ((float) getHeight() - 24.0f) / (float) juce::jmax(1, content->getHeight()));
+    const float w = (float) content->getWidth() * fit, h = (float) content->getHeight() * fit;
     const float x = ((float) getWidth() - w) * 0.5f, y = ((float) getHeight() - h) * 0.5f + (1.0f - ease) * 14.0f;
     content->setTopLeftPosition(0, 0);
-    content->setTransform(juce::AffineTransform::scale(uiScale).translated(x, y));
+    content->setTransform(juce::AffineTransform::scale(fit).translated(x, y));
     content->setAlpha(ease);
 }
 
@@ -341,7 +301,7 @@ bool ModalOverlay::keyPressed(const juce::KeyPress& k) {
 
 SettingsPanel::SettingsPanel(MelodyCodeProcessor& p, UpdateStatus& u, std::function<void()> c, std::function<void()> ch, std::function<void()> cu)
     : proc(p), update(u), close(std::move(c)), changed(std::move(ch)), checkUpdate(std::move(cu)) {
-    setSize(panelWidth, 784);
+    setSize(panelWidth, 868);
     startTimerHz(4);   // keeps the DAW tempo readout fresh
 }
 
@@ -479,8 +439,19 @@ void SettingsPanel::paint(juce::Graphics& g) {
         g.drawText(note, row.withTrimmedRight(14), juce::Justification::centredRight);
     }
     divider(740);
+
+    section("TUTORIAL", 748);
+    for (int i = 0; i < 2; ++i) {
+        const auto row = i == 0 ? manualRow() : welcomeRow();
+        g.setColour(isOver(row) ? hover : panel2);
+        g.fillRoundedRectangle(row, 10);
+        drawIcon(g, i == 0 ? Icon::note : Icon::sparkle, juce::Rectangle<float>(16, 16).withCentre({ row.getX() + 20, row.getCentreY() }), isOver(row) ? acc : mute);
+        g.setColour(fg); g.setFont(semi(13.5f));
+        g.drawText(i == 0 ? juce::String("Manual (PDF)") : juce::String("Boas-vindas"), row.withTrimmedLeft(36), juce::Justification::centredLeft);
+    }
+    divider(824);
     g.setColour(mute); g.setFont(font(12.0f));
-    g.drawText("Audio Makers", juce::Rectangle<float>(18, 752, 200, 20), juce::Justification::centredLeft);
+    g.drawText("Audio Makers", juce::Rectangle<float>(18, 836, 200, 20), juce::Justification::centredLeft);
 }
 
 void SettingsPanel::mouseUp(const juce::MouseEvent& e) {
@@ -490,6 +461,8 @@ void SettingsPanel::mouseUp(const juce::MouseEvent& e) {
     else if (midiRow().contains(p)) proc.midiOut = !proc.midiOut.load();
     else if (dragRow().contains(p)) proc.dragAllLayers = !proc.dragAllLayers.load();
     else if (licenseRow().contains(p)) { if (changeLicense) changeLicense(); return; }
+    else if (manualRow().contains(p)) { if (openManual) openManual(); return; }
+    else if (welcomeRow().contains(p)) { if (showWelcome) showWelcome(); return; }
     else if (updateRow().contains(p)) {
         if (update.state == UpdateStatus::available && update.url.isNotEmpty()) juce::URL(update.url).launchInDefaultBrowser();
         else if (update.state != UpdateStatus::checking && checkUpdate) checkUpdate();
@@ -619,416 +592,266 @@ void LicensePanel::paint(juce::Graphics& g) {
                      24, 214, getWidth() - 48, 30, juce::Justification::topLeft, 2, 1.0f);
 }
 
-void DragMidiButton::mouseDrag(const juce::MouseEvent& e) {
-    if (e.getDistanceFromDragStart() < 6 || !files) return;
-    if (auto list = files(); !list.isEmpty())
-        if (!juce::DragAndDropContainer::performExternalDragDropOfFiles(list, false, this) && dragFailed) dragFailed();
+
+// ---------------------------------------------------------------- welcome
+WelcomePanel::WelcomePanel() {
+    setSize(640, 540);
+    start.onClick = [this] { if (onClose) onClose(); };
+    manual.onClick = [this] { if (onManual) onManual(); };
+    for (auto* b : { &start, &manual }) { b->setMouseCursor(juce::MouseCursor::PointingHandCursor); addAndMakeVisible(b); }
 }
 
-void LockButton::paintButton(juce::Graphics& g, bool over, bool) {
-    auto r = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(locked ? Theme::acc : juce::Colour(0xaa000000));
-    g.fillRoundedRectangle(r, 7);
-    g.setColour(locked ? Theme::acc : (over ? Theme::acc.withAlpha(0.6f) : Theme::line));
-    g.drawRoundedRectangle(r, 7, 1);
-    const auto c = locked ? Theme::ink : Theme::mute;
-    auto body = juce::Rectangle<float>(0, 0, 12, 9).withCentre(r.getCentre().translated(0, 2.5f));
-    g.setColour(c);
-    g.fillRoundedRectangle(body, 2);
-    juce::Path shackle;
-    const float sx = body.getX() + 2.5f, ex = body.getRight() - 2.5f, top = body.getY() - 6;
-    shackle.startNewSubPath(sx, body.getY());
-    shackle.lineTo(sx, top + 3);
-    shackle.quadraticTo(sx, top, (sx + ex) * 0.5f, top);
-    shackle.quadraticTo(ex, top, ex, top + 3);
-    if (locked) shackle.lineTo(ex, body.getY());
-    g.strokePath(shackle, juce::PathStrokeType(1.8f));
+void WelcomePanel::resized() {
+    manual.setBounds(28, getHeight() - 76, 260, AMUI::Size::buttonLarge);
+    start.setBounds(getWidth() - 28 - 200, getHeight() - 76, 200, AMUI::Size::buttonLarge);
 }
 
-// ---------------------------------------------------------------- piano roll
-PianoRoll::PianoRoll(MelodyCodeProcessor& p) : proc(p) {
-    setWantsKeyboardFocus(true);
-    refresh();
-}
-
-juce::Rectangle<float> PianoRoll::noteArea() const {
-    return getLocalBounds().toFloat().withTrimmedTop((float) headerH).withTrimmedBottom((float) subH).withTrimmedLeft((float) keyW);
-}
-float PianoRoll::stepW() const { return noteArea().getWidth() / (float) (pat.bars() * mc::stepsPerBar); }
-float PianoRoll::rowH() const { return noteArea().getHeight() / (float) (hi - lo + 1); }
-double PianoRoll::stepAt(float x) const { return (x - noteArea().getX()) / stepW(); }
-int PianoRoll::pitchAt(float y) const { return hi - (int) std::floor((y - noteArea().getY()) / rowH()); }
-
-juce::Rectangle<float> PianoRoll::noteRect(const mc::Note& n) const {
-    const auto a = noteArea();
-    const float x = a.getX() + (float) n.start / mc::step * stepW();
-    const float w = juce::jmax(5.0f, (float) n.length / mc::step * stepW());
-    return { x + 1, a.getY() + (float) (hi - n.pitch) * rowH() + 1, w - 2, rowH() - 2 };
-}
-
-PianoRoll::Hit PianoRoll::hit(juce::Point<float> p) const {
-    for (int i = (int) notes.size() - 1; i >= 0; --i) {
-        auto r = noteRect(notes[(size_t) i]).expanded(1, 0);
-        if (r.contains(p)) return { i, p.x > r.getRight() - juce::jmin(8.0f, r.getWidth() * 0.35f) };
-    }
-    return {};
-}
-
-void PianoRoll::refresh() {
-    pat = proc.pattern();
-    if (drag.index < 0) notes = pat.melody;
-    if (selected >= (int) notes.size()) selected = -1;
-    if (!notes.empty() && drag.index < 0) {
-        int mn = 127, mx = 0;
-        for (auto& n : notes) { mn = std::min(mn, n.pitch); mx = std::max(mx, n.pitch); }
-        lo = mn - 3; hi = mx + 3;
-        if (hi - lo < 20) { const int extra = 20 - (hi - lo); lo -= extra / 2; hi += extra - extra / 2; }
-    }
-    repaint();
-}
-
-void PianoRoll::resized() {}
-
-void PianoRoll::paint(juce::Graphics& g) {
+void WelcomePanel::paint(juce::Graphics& g) {
+    using namespace Theme;
     auto all = getLocalBounds().toFloat();
-    juce::Path clip; clip.addRoundedRectangle(all, 14);
-    g.reduceClipRegion(clip);
-    g.fillAll(Theme::panel);
-    const auto a = noteArea();
-    const float rh = rowH(), sw = stepW();
-    const auto scale = ccp::HarmonyEngine::scaleNotes(pat.key, pat.scale);
-    auto inScale = [&](int m) { return std::find(scale.begin(), scale.end(), m % 12) != scale.end(); };
-    const int bars = pat.bars(), steps = bars * mc::stepsPerBar;
-
-    // rows
-    for (int m = hi; m >= lo; --m) {
-        const float y = a.getY() + (float) (hi - m) * rh;
-        g.setColour(inScale(m) ? juce::Colour(0xff161a22) : juce::Colour(0xff0e1015));
-        g.fillRect(a.getX(), y, a.getWidth(), rh);
+    g.setColour(panel);
+    g.fillRoundedRectangle(all, AMUI::Size::radiusWindow);
+    g.setGradientFill(juce::ColourGradient(acc.withAlpha(0.14f), 0, 0, acc2.withAlpha(0.0f), all.getWidth(), 220, false));
+    g.fillRoundedRectangle(all, AMUI::Size::radiusWindow);
+    g.setColour(line);
+    g.drawRoundedRectangle(all.reduced(0.5f), AMUI::Size::radiusWindow, 1);
+    auto logo = juce::Rectangle<float>(28, 28, 44, 44);
+    g.setGradientFill(accent(logo));
+    g.fillRoundedRectangle(logo, 12);
+    drawIcon(g, Icon::note, juce::Rectangle<float>(26, 26).withCentre(logo.getCentre()), ink);
+    overline(g, "BEM-VINDO AO", { 88, 30, 300, 16 }, mute, 11.5f);
+    g.setColour(fg); g.setFont(font(24.0f, true));
+    g.drawText("Melody Code " JucePlugin_VersionString, juce::Rectangle<float>(88, 46, 400, 30), juce::Justification::centredLeft);
+    g.setColour(mute); g.setFont(font(14.0f));
+    g.drawFittedText(utf8("Melodias prontas pra produção, em cima dos seus acordes. Em quatro passos:"), juce::Rectangle<int>(28, 92, getWidth() - 56, 22), juce::Justification::centredLeft, 1, 0.9f);
+    const char* titles[] { "Escolha o contexto", "Aperte GERAR", "Molde a frase", "Leve pra DAW" };
+    const char* texts[] {
+        "Tom, escala, estilo e clima no topo. Com o Chord Code aberto, ligue o LINK no mesmo canal e a melodia vem em cima dos acordes dele.",
+        "A melodia, os acordes e o grave nascem juntos. Os knobs (densidade, registro, saltos, repetição) valem pra próxima geração.",
+        "Clique numa frase: arraste a rota pra cima ou pra baixo, troque o papel (pergunta, resposta, gancho), o fim e a oitava. O cadeado guarda a frase.",
+        "Arraste MIDI ou WAV pra sua DAW, ou ligue o MIDI OUT. ESPAÇO toca e para. A aba FX tem os efeitos e o mixer das 3 partes." };
+    for (int i = 0; i < 4; ++i) {
+        const float y = 132.0f + (float) i * 78.0f;
+        auto badge = juce::Rectangle<float>(28, y + 2, 30, 30);
+        g.setColour(acc.withAlpha(0.12f)); g.fillEllipse(badge);
+        g.setColour(acc.withAlpha(0.5f)); g.drawEllipse(badge.reduced(0.5f), 1.0f);
+        g.setColour(acc); g.setFont(semi(14.0f));
+        g.drawText(juce::String(i + 1), badge, juce::Justification::centred);
+        g.setColour(fg); g.setFont(semi(16.0f));
+        g.drawText(utf8(titles[i]), juce::Rectangle<float>(74, y, 520, 22), juce::Justification::centredLeft);
+        g.setColour(mute); g.setFont(font(13.5f));
+        g.drawFittedText(utf8(texts[i]), juce::Rectangle<int>(74, (int) y + 24, getWidth() - 74 - 28, 40), juce::Justification::topLeft, 2, 0.95f);
     }
-    // keyboard: a real piano on its side, white keys full width with black keys on top (Ed, 22/11)
-    {
-        const float kw = (float) keyW - 1.0f, bw = std::round(kw * 0.62f);
-        g.setColour(juce::Colour(0xffe6e9ef));
-        g.fillRect(0.0f, a.getY(), kw, a.getHeight());
-        for (int m = hi; m >= lo; --m) {
-            const float y = a.getY() + (float) (hi - m) * rh;
-            const int pc = m % 12;
-            g.setColour(juce::Colour(0xffb4bac6));
-            if (pc == 0 || pc == 5) g.fillRect(0.0f, y + rh - 0.5f, kw, 1.0f);           // C|B and F|E meet without a black key
-            if (isBlack(m)) g.fillRect(bw, y + rh * 0.5f - 0.5f, kw - bw, 1.0f);          // white keys split behind the black one
-            if (pc == 0) {
-                g.setColour(juce::Colour(0xff6b7280));
-                g.setFont(Theme::semi(9.5f));
-                g.drawText("C" + juce::String(m / 12 - 1), juce::Rectangle<float>(0, y, kw - 4, rh), juce::Justification::centredRight);
-            }
-        }
-        for (int m = hi; m >= lo; --m) {
-            if (!isBlack(m)) continue;
-            const float y = a.getY() + (float) (hi - m) * rh;
-            auto key = juce::Rectangle<float>(0.0f, y + 0.5f, bw, rh - 1.0f);
-            g.setColour(juce::Colour(0xff111318));
-            g.fillRoundedRectangle(key.withTrimmedLeft(-3.0f), 2.0f);
-            g.setColour(juce::Colour(0xff2c313b));
-            g.fillRect(key.getX(), key.getY() + 1.0f, key.getWidth() - 3.0f, 1.0f);
-        }
-        g.setColour(Theme::line);
-        g.fillRect(kw, a.getY(), 1.0f, a.getHeight());
-    }
-    // chord tones per bar
-    for (int st = 0; st < bars * 16; ++st) {   // chord tones follow where each chord really sounds
-        auto pcs = mc::Engine::chordPitchClasses(pat.chordAt(st * mc::step));
-        for (int m = hi; m >= lo; --m)
-            if (std::find(pcs.begin(), pcs.end(), m % 12) != pcs.end()) {
-                g.setColour(Theme::acc.withAlpha(0.06f));
-                g.fillRect(a.getX() + (float) st * sw, a.getY() + (float) (hi - m) * rh, sw, rh);
-            }
-    }
-    for (int b = 0; b < bars; ++b) {
-        if (b > 0 && pat.chordShift[(size_t) b] != 0) {   // chord change off the bar line
-            const float x = a.getX() + (float) (b * 16 + pat.chordShift[(size_t) b]) * sw;
-            g.setColour(Theme::acc2.withAlpha(0.8f));
-            g.fillRect(x - 1.0f, a.getY(), 2.0f, a.getHeight());
-        }
-    }
-    // header + sub lane backgrounds
-    g.setColour(Theme::panel);
-    g.fillRect(0.0f, 0.0f, all.getWidth(), (float) headerH);
-    const auto lane = juce::Rectangle<float>(a.getX(), a.getBottom(), a.getWidth(), (float) subH);
-    g.setColour(juce::Colour(0xff0e1015));
-    g.fillRect(0.0f, lane.getY(), all.getWidth(), lane.getHeight());
-    g.setColour(Theme::line);
-    g.fillRect(0.0f, lane.getY(), all.getWidth(), 1.0f);
-    g.setColour(Theme::mute);
-    g.setFont(Theme::label(10.0f));
-    g.drawText("GRAVE", juce::Rectangle<float>(0, lane.getY(), (float) keyW, lane.getHeight()), juce::Justification::centred);
-    // chord names where each chord really starts (generated for the whole loop, not picked per bar)
-    for (int b = 0; b < bars; ++b) {
-        if (b > 0 && pat.progression.chords[(size_t) b].name == pat.progression.chords[(size_t) (b - 1)].name && pat.chordShift[(size_t) b] == 0) continue;
-        const auto& c = pat.progression.chords[(size_t) b];
-        const float x = a.getX() + (float) (b * 16 + pat.chordShift[(size_t) b]) * sw;
-        const auto deg = juce::String(roman[c.degree % 7]);
-        auto tag = juce::Rectangle<float>(x + 8, 9, juce::GlyphArrangement::getStringWidth(Theme::font(11.0f, true), deg) + 12, 20);
-        g.setColour(Theme::acc.withAlpha(0.12f));
-        g.fillRoundedRectangle(tag, AMUI::Size::radiusTag);
-        g.setColour(Theme::acc);
-        g.setFont(Theme::font(11.0f, true));
-        g.drawText(deg, tag, juce::Justification::centred);
-        g.setColour(Theme::fg);
-        g.setFont(Theme::semi(13.0f));
-        g.drawText(c.name, juce::Rectangle<float>(tag.getRight() + 8, 7, 110, 24), juce::Justification::centredLeft);
-    }
-    // grid
-    for (int s = 0; s <= steps; ++s) {
-        g.setColour(s % 16 == 0 ? Theme::line2 : s % 4 == 0 ? juce::Colour(0xff21252e) : juce::Colour(0xff181b22));
-        g.fillRect(a.getX() + (float) s * sw, s % 16 == 0 ? 0.0f : a.getY(), 1.0f, all.getHeight());
-    }
-    // sub (ghost)
-    int subLo = 127, subHi = 0;
-    for (auto& n : pat.bass) { subLo = std::min(subLo, n.pitch); subHi = std::max(subHi, n.pitch); }
-    const float laneH = lane.getHeight() - 14;
-    for (auto& n : pat.bass) {
-        const float x = a.getX() + (float) n.start / mc::step * sw;
-        const float w = juce::jmax(4.0f, (float) n.length / mc::step * sw - 2);
-        const float rel = subHi > subLo ? (float) (n.pitch - subLo) / (float) (subHi - subLo) : 0.5f;
-        auto r = juce::Rectangle<float>(x + 1, lane.getY() + 7 + (1.0f - rel) * (laneH - 12), w, 12);
-        g.setColour(Theme::mute.withAlpha(0.18f));
-        g.fillRoundedRectangle(r, 4);
-        juce::Path outline; outline.addRoundedRectangle(r, 4);
-        juce::Path dashed; const float dashes[] { 4, 3 };
-        juce::PathStrokeType(1.0f).createDashedStroke(dashed, outline, dashes, 2);
-        g.setColour(Theme::mute.withAlpha(0.5f));
-        g.fillPath(dashed);
-        if (n.start % (mc::stepsPerBar * mc::step) == 0 && w > 26) {
-            g.setColour(Theme::mute);
-            g.setFont(Theme::font(10.0f, true));
-            g.drawText(juce::String(noteNames[n.pitch % 12]) + juce::String(n.pitch / 12 - 1), r.withTrimmedLeft(4), juce::Justification::centredLeft);
-        }
-    }
-    // melody
-    for (int i = 0; i < (int) notes.size(); ++i) {
-        const auto& n = notes[(size_t) i];
-        auto r = noteRect(n);
-        juce::Path p; p.addRoundedRectangle(r, 4);
-        juce::DropShadow(Theme::acc.withAlpha(i == selected ? 0.7f : 0.35f), i == selected ? 14 : 9, {}).drawForPath(g, p);
-        g.setGradientFill(juce::ColourGradient(Theme::acc, r.getX(), 0, Theme::acc2, r.getRight() + 30, 0, false));
-        g.setOpacity(0.55f + 0.45f * (float) n.velocity / 127.0f);
-        g.fillPath(p);
-        g.setOpacity(1.0f);
-        if (i == selected) { g.setColour(juce::Colours::white); g.strokePath(p, juce::PathStrokeType(2.0f)); }
-        g.setColour(juce::Colours::white.withAlpha(0.35f));
-        g.fillRect(r.getRight() - 3, r.getY() + 3, 1.5f, r.getHeight() - 6);
-    }
-    // playhead
-    if (const double t = proc.playheadTicks(); t >= 0) {
-        g.setColour(juce::Colours::white);
-        g.fillRect(a.getX() + (float) (t / mc::step) * sw, 0.0f, 2.0f, all.getHeight());
-    }
-    g.setColour(Theme::line);
-    g.fillRect(0.0f, (float) headerH - 1.0f, all.getWidth(), 1.0f);
-    g.drawRoundedRectangle(all.reduced(0.5f), AMUI::Size::radiusPanel, 1);
-}
-
-void PianoRoll::mouseDown(const juce::MouseEvent& e) {
-    grabKeyboardFocus();
-    const auto p = e.position;
-    if (!noteArea().contains(p)) return;
-    auto h = hit(p);
-    if (e.mods.isPopupMenu()) {
-        if (h.index >= 0) { notes.erase(notes.begin() + h.index); selected = -1; commit(); }
-        return;
-    }
-    if (h.index < 0) {
-        const int st = (int) std::floor(stepAt(p.x));
-        const int bar = st / mc::stepsPerBar;
-        if (bar < 0 || bar >= pat.bars()) return;
-        notes.push_back({ st * mc::step, 2 * mc::step, pitchAt(p.y), 100 });
-        h = { (int) notes.size() - 1, false };
-    }
-    auto& n = notes[(size_t) h.index];
-    selected = h.index;
-    drag = { h.index, h.edge, stepAt(p.x) - (double) n.start / mc::step, pitchAt(p.y), n.pitch, false };
-    proc.audition(n.pitch);
-    repaint();
-}
-
-void PianoRoll::mouseDrag(const juce::MouseEvent& e) {
-    if (drag.index < 0 || drag.index >= (int) notes.size()) return;
-    auto& n = notes[(size_t) drag.index];
-    const int total = pat.bars() * mc::stepsPerBar;
-    if (drag.resize) {
-        const int startStep = n.start / mc::step;
-        n.length = juce::jlimit(1, total - startStep, (int) std::round(stepAt(e.position.x) - startStep)) * mc::step;
-    } else {
-        const int s = juce::jlimit(0, total - 1, (int) std::round(stepAt(e.position.x) - drag.offset));
-        n.start = s * mc::step;
-        const int np = juce::jlimit(lo, hi, drag.startPitch + (pitchAt(e.position.y) - drag.pitch0));
-        if (np != n.pitch) { n.pitch = np; proc.audition(np); }
-    }
-    drag.moved = true;
-    repaint();
-}
-
-void PianoRoll::mouseUp(const juce::MouseEvent&) {
-    if (drag.index >= 0) {
-        // keep the selection on the same note after sorting
-        const auto keep = notes[(size_t) drag.index];
-        drag.index = -1;
-        commit();
-        for (int i = 0; i < (int) notes.size(); ++i)
-            if (notes[(size_t) i].start == keep.start && notes[(size_t) i].pitch == keep.pitch) selected = i;
-        repaint();
-    }
-}
-
-void PianoRoll::mouseMove(const juce::MouseEvent& e) {
-    if (!noteArea().contains(e.position)) { setMouseCursor(juce::MouseCursor::NormalCursor); return; }
-    const auto h = hit(e.position);
-    setMouseCursor(h.index < 0 ? juce::MouseCursor::CrosshairCursor
-                   : h.edge ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::DraggingHandCursor);
-}
-
-void PianoRoll::mouseDoubleClick(const juce::MouseEvent& e) {
-    const auto h = hit(e.position);
-    if (h.index >= 0) { notes.erase(notes.begin() + h.index); selected = -1; commit(); }
-}
-
-bool PianoRoll::keyPressed(const juce::KeyPress& k) {
-    if (selected < 0 || selected >= (int) notes.size()) return false;
-    if (k == juce::KeyPress::deleteKey || k == juce::KeyPress::backspaceKey) {
-        notes.erase(notes.begin() + selected); selected = -1; commit(); return true;
-    }
-    if (k.getKeyCode() == juce::KeyPress::upKey || k.getKeyCode() == juce::KeyPress::downKey) {
-        const int d = (k.getKeyCode() == juce::KeyPress::upKey ? 1 : -1) * (k.getModifiers().isShiftDown() ? 12 : 1);
-        auto& n = notes[(size_t) selected];
-        n.pitch = juce::jlimit(24, 108, n.pitch + d);
-        proc.audition(n.pitch);
-        const auto keep = n;
-        commit();
-        for (int i = 0; i < (int) notes.size(); ++i)
-            if (notes[(size_t) i].start == keep.start && notes[(size_t) i].pitch == keep.pitch) selected = i;
-        return true;
-    }
-    return false;
-}
-
-void PianoRoll::commit() {
-    proc.setMelody(notes);   // triggers refresh() through the change broadcaster
+    g.setColour(quiet.brighter(0.3f)); g.setFont(font(12.5f));
+    g.drawText(utf8("O tutorial completo fica na configuração (engrenagem), quando precisar."), juce::Rectangle<float>(28, (float) getHeight() - 106, 560, 18), juce::Justification::centredLeft);
 }
 
 // ---------------------------------------------------------------- editor
+namespace {
+const char* const roleLabels[] { "Pergunta", "Resposta", "Gancho", "Final" };
+const juce::Rectangle<int> editorPanel { 24, 84, 1176, 612 }, inspectorPanel { 1216, 84, 360, 612 },
+                           knobPanel { 24, 712, 1176, 220 }, actionPanel { 1216, 712, 360, 220 };
+
+void setupKnob(mui::SteppedKnob& k, const char* title, const char* lo, const char* hi, std::initializer_list<const char*> levels,
+               std::initializer_list<const char*> levelHelp, const char* help) {
+    k.title = utf8(title); k.minLabel = utf8(lo); k.maxLabel = utf8(hi);
+    for (auto* l : levels) k.levels.add(utf8(l));
+    for (auto* l : levelHelp) k.levelHelp.push_back(utf8(l));
+    k.help = utf8(help);
+    k.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+}
+}
+
 MelodyCodeEditor::MelodyCodeEditor(MelodyCodeProcessor& p) : AudioProcessorEditor(p), proc(p) {
     setLookAndFeel(&look);
+    setOpaque(true);
+    setWantsKeyboardFocus(true);
     addAndMakeVisible(content);
 
-    keyBox.addItem(utf8("Padr\xc3\xa3o"), 1);
-    for (int i = 0; i < 12; ++i) keyBox.addItem(noteNames[i], i + 2);
-    scaleBox.addItem(utf8("Padr\xc3\xa3o"), 1);
-    for (int i = 0; i < (int) ccp::ScaleType::count; ++i) scaleBox.addItem(AMUI::displayCase(utf8(ccp::scaleName((ccp::ScaleType) i))), i + 2);
-    for (int i = 0; i < (int) mc::Style::count; ++i) styleBox.addItem(AMUI::displayCase(utf8(mc::styleName((mc::Style) i))), i + 1);
-    for (int i = 0; i < (int) mc::Vibe::count; ++i) vibeBox.addItem(AMUI::displayCase(utf8(mc::vibeName((mc::Vibe) i))), i + 1);
-    for (int k = 0; k < Sets::kitCount; ++k) soundBox.addItem(AMUI::displayCase(utf8(Sets::kit(k).name)), k + 1);
-    auto onSetting = [this] {
-        auto& s = proc.settings();
-        s.key = keyBox.getSelectedId() - 2;      // id 1 = PADRÃO (-1)
-        s.scale = scaleBox.getSelectedId() - 2;
-        s.style = (mc::Style) (styleBox.getSelectedId() - 1);
-        refreshAfterSetting(true);
-    };
-    for (auto* b : { &keyBox, &scaleBox, &styleBox }) { b->onChange = onSetting; content.addAndMakeVisible(b); }
-    // the vibe changes the preview sound now and the phrase character from the next generation (notes on screen stay)
-    vibeBox.onChange = [this] { proc.setVibe((mc::Vibe) (vibeBox.getSelectedId() - 1)); };
-    content.addAndMakeVisible(vibeBox);
-    // changing the sound only changes the preview instrument: the notes, history and MIDI stay as they are
-    soundBox.onChange = [this] {
-        proc.kit = soundBox.getSelectedId() - 1;
-        soundBox.setTooltip(utf8(Sets::kit(proc.kit).description));
-        if (const int v = Sets::kit(proc.kit).vibe; v >= 0) vibeBox.setSelectedId(v + 1);   // sets that sound best with an effect bring it along
-    };
-    content.addAndMakeVisible(soundBox);
-    auto step = [this](int d) { soundBox.setSelectedId((soundBox.getSelectedId() - 1 + d + Sets::kitCount) % Sets::kitCount + 1); };
-    soundPrev.onClick = [step] { step(-1); }; soundNext.onClick = [step] { step(1); };
-    for (auto* b : { &soundPrev, &soundNext }) { b->ghost = true; b->setTooltip(utf8("Timbre anterior / pr\xc3\xb3ximo")); content.addAndMakeVisible(b); }
-    content.addAndMakeVisible(roll);
-
-    role.onChange = [this](int i) { proc.settings().role = (mc::Role) i; refreshAfterSetting(false); };
-    density.onChange = [this](int i) { proc.settings().density = (mc::Density) i; refreshAfterSetting(false); };
-    range.onChange = [this](int i) { proc.settings().range = (mc::Range) i; refreshAfterSetting(false); };
-    feel.onChange = [this](int i) { proc.settings().feel = (mc::Feel) i; refreshAfterSetting(false); };
-    bars.onChange = [this](int i) { proc.settings().bars = i == 0 ? 2 : i == 1 ? 4 : 8; refreshAfterSetting(true); };
-    for (auto* s : { &role, &feel, &density, &range, &bars }) content.addAndMakeVisible(s);
-
-    auto setupSlider = [this](juce::Slider& s, double lo, double hi, double v, std::function<void(double)> f) {
-        s.setSliderStyle(juce::Slider::LinearHorizontal);
-        s.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-        s.setRange(lo, hi, 1);
-        s.setValue(v, juce::dontSendNotification);
-        s.onValueChange = [&s, f] { f(s.getValue()); };
-        content.addAndMakeVisible(s);
-    };
-    setupSlider(bpm, 70, 170, proc.bpm, [this](double v) { proc.bpm = (int) v; content.repaint(); });
-    setupSlider(bassVol, 0, 100, proc.bassLevel * 100, [this](double v) { proc.bassLevel = (float) v / 100.0f; content.repaint(); });
-    setupSlider(melVol, 0, 100, proc.melodyLevel * 100, [this](double v) { proc.melodyLevel = (float) v / 100.0f; content.repaint(); });
-    setupSlider(chordVol, 0, 100, proc.chordLevel * 100, [this](double v) { proc.chordLevel = (float) v / 100.0f; content.repaint(); });
-
-    // hover explanations for the controls under the piano roll
-    role.setTooltip(utf8("Fun\xc3\xa7\xc3\xa3o da melodia. L\xc3\x8d" "DER: a linha que canta a m\xc3\xbasica. REFR\xc3\x83O: um gancho curto e repetido, f\xc3\xa1" "cil de lembrar. RESPOSTA: uma linha que responde \xc3\xa0 principal, com mais espa\xc3\xa7o."));
-    feel.setTooltip(utf8("Levada do ritmo. RETO: notas no tempo. SWING: as notas do contratempo atrasam um pouco, balan\xc3\xa7" "ado. TERCINA: grupos de tr\xc3\xaas notas, como em trap e R&B."));
-    density.setTooltip(utf8("Quantas notas a melodia tem. BAIXA deixa mais espa\xc3\xa7o e pausas, ALTA \xc3\xa9 mais movimentada."));
-    range.setTooltip(utf8("Altura da melodia. GRAVE fica mais embaixo, AGUDO mais em cima."));
-    bars.setTooltip(utf8("Tamanho do loop em compassos: 2, 4 ou 8."));
-    bpm.setTooltip(utf8("Andamento do preview e do WAV. Com a DAW tocando e a sincronia ligada, o plugin segue o tempo da DAW."));
-    bassVol.setTooltip(utf8("Volume do grave no preview e no WAV. N\xc3\xa3o muda as notas."));
-    melVol.setTooltip(utf8("Volume da melodia no preview e no WAV. N\xc3\xa3o muda as notas."));
-    chordVol.setTooltip(utf8("Volume dos acordes no preview e no WAV. N\xc3\xa3o muda as notas."));
-    historyBtn.setTooltip(utf8("Volta para uma gera\xc3\xa7\xc3\xa3o anterior."));
-
-    play.onClick = [this] { proc.setPlaying(!proc.isPlaying()); };
-    vari.onClick = [this] { proc.variation(); };
-    newMel.onClick = [this] { proc.newMelody(); };
-    gen.onClick = [this] { proc.generateAll(); };
-    save.onClick = [this] { saveMidi(); };
-    // A click (no drag) writes the files and opens their folder, so they can be dragged from there.
-    dragBtn.onClick = [this] { revealForDrag(false); };
-    dragBtn.dragFailed = [this] { revealForDrag(false); };
-    dragBtn.files = [this] {
-        juce::String error;
-        auto list = dragMidiFiles(error);
-        if (list.isEmpty()) showProblem(utf8("N\xc3\xa3o deu pra criar o MIDI"), error.trim());
-        return list;
-    };
-    dragWav.onClick = [this] { revealForDrag(true); };
-    dragWav.dragFailed = [this] { revealForDrag(true); };
-    dragWav.files = [this] {
-        juce::String error;
-        const auto f = dragWavFile(error);
-        if (!f.existsAsFile()) { showProblem(utf8("N\xc3\xa3o deu pra criar o WAV"), error.trim()); return juce::StringArray(); }
-        return juce::StringArray(f.getFullPathName());
-    };
-    historyBtn.onClick = [this] {
-        juce::PopupMenu m;
-        for (int i = 0; i < proc.historySize(); ++i) m.addItem(i + 1, proc.historyLabel(i));
-        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(historyBtn), [this](int r) { if (r > 0) proc.restoreHistory(r - 1); });
-    };
-    for (auto* b : std::initializer_list<juce::Button*> { &play, &vari, &newMel, &gen, &historyBtn, &save, &dragBtn, &dragWav }) {
-        b->setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        content.addAndMakeVisible(b);
+    // ---- header
+    pageTabs.items = { "MELODIA", "FX" };
+    pageTabs.textSize = 13.5f;
+    pageTabs.selected = 0;
+    pageTabs.itemHelp = { utf8("MELODIA: o editor do loop, as frases e os knobs."), utf8("FX: os efeitos (filtro, saturação, compressor, estéreo, delay, reverb) e o mixer das 3 partes.") };
+    pageTabs.onSelect = [this](int i) { showFxPage(i == 1); };
+    content.addAndMakeVisible(pageTabs);
+    keyChip.label = "TOM"; scaleChip.label = "ESCALA"; styleChip.label = "ESTILO"; vibeChip.label = "CLIMA";
+    keyChip.help = utf8("TOM: a nota que soa como casa. Padrão sorteia um tom a cada GERAR. Com o LINK seguindo o Chord Code, vem dele (ícone de corrente).");
+    scaleChip.help = utf8("ESCALA: Maior aberta e alegre, Menor natural mais triste, Dórica jazzy, Frígia sombria. Vale no próximo GERAR.");
+    styleChip.help = utf8("ESTILO: o gênero decide o ritmo da melodia, a levada dos acordes e o grave. Vale no próximo GERAR.");
+    vibeChip.help = utf8("CLIMA: a estética do som (limpo, sonhador, sombrio, fita lo-fi, espacial). Muda o som na hora e o caráter das frases no próximo GERAR.");
+    const std::array<mui::ChoiceChip*, 4> chips { &keyChip, &scaleChip, &styleChip, &vibeChip };
+    for (int i = 0; i < 4; ++i) {
+        auto* chip = chips[(size_t) i];
+        chip->setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        chip->onOpen = [this, chip, i] { showMenu(i, *chip); };
+        content.addAndMakeVisible(*chip);
     }
+    historyButton.help = utf8("Histórico: volta para uma das últimas melodias geradas.");
+    historyButton.onClick = [this] { showHistory(); };
+    settingsButton.help = utf8("Configurações: sincronia com a DAW, MIDI, arrastar, tamanho da janela, licença, atualização e o tutorial.");
+    settingsButton.onClick = [this] { openSettings(); };
+    for (auto* b : { &historyButton, &settingsButton }) content.addAndMakeVisible(*b);
+    linkPill.dot = true;
+    linkPill.help = utf8("LINK: liga o Melody Code ao Chord Code no mesmo canal. A melodia segue o tom, a escala e os acordes dele. Acordes novos do Chord só entram quando você aperta GERAR.");
+    linkPill.onClick = [this] { showLinkMenu(); };
+    syncPill.dot = true;
+    syncPill.help = utf8("SYNC: segue o play e o tempo da DAW. Desligado, o plugin toca sozinho no BPM da configuração.");
+    syncPill.onClick = [this] { proc.syncToHost = !proc.syncToHost.load(); syncControls(); };
+    midiPill.help = utf8("MIDI OUT: manda as notas pra DAW (melodia no canal 1, grave no 2, acordes no 3) pra gravar ou tocar com outro instrumento.");
+    midiPill.onClick = [this] { proc.midiOut = !proc.midiOut.load(); syncControls(); };
+    for (auto* pl : { &linkPill, &syncPill, &midiPill }) { pl->setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(*pl); }
 
-    gear.onClick = [this] { openSettings(); };
-    checkForUpdates(true);   // silent: only lights the dot on the gear
-    content.addAndMakeVisible(gear);
+    // ---- editor panel
+    barsControl.items = { "2", "4", "8" };
+    barsControl.help = utf8("Compassos do loop: 2, 4 ou 8. Vale no próximo GERAR.");
+    barsControl.onSelect = [this](int i) {
+        proc.settings().bars = i == 0 ? 2 : i == 1 ? 4 : 8;
+        note(utf8("Compassos: ") + juce::String(proc.settings().bars) + utf8(". Vale no próximo GERAR."));
+        syncControls();
+    };
+    viewControl.items = { "Melodia", "Acordes", "Grave", "Tudo" };
+    viewControl.selected = 0;
+    viewControl.itemHelp = { utf8("Melodia: edite as notas da melodia e as frases."), utf8("Acordes: mostra as notas dos acordes no piano roll."),
+                             utf8("Grave: mostra a linha de baixo no piano roll."), utf8("Tudo: melodia por cima e os acordes apagados atrás.") };
+    viewControl.onSelect = [this](int i) { viewControl.selected = i; viewControl.repaint(); loopView.view = (mui::LoopView::View) i; loopView.refresh(); };
+    for (auto* s : { &barsControl, &viewControl }) { s->setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(*s); }
+    loopView.onSelectPhrase = [this](int i) { selectPhrase(i); };
+    content.addAndMakeVisible(loopView);
+    playButton.help = utf8("PLAY / STOP (ou ESPAÇO): toca o loop com o timbre e os efeitos.");
+    playButton.onClick = [this] { proc.setPlaying(!proc.isPlaying()); syncControls(); };
+    stopButton.help = utf8("STOP: para e volta pro começo.");
+    stopButton.onClick = [this] { proc.setPlaying(false); proc.seek(0.0); syncControls(); };
+    loopButton.help = utf8("LOOP: ligado, repete o loop até parar. Desligado, toca uma vez e para no fim.");
+    loopButton.onClick = [this] { proc.loop = !proc.loop.load(); syncControls(); };
+    overview.help = utf8("O loop inteiro: clique pra mover o play pra esse ponto.");
+    masterKnob.help = utf8("MASTER: volume final do som do plugin (não muda o MIDI). Duplo clique volta pra 0 dB.");
+    masterKnob.setRange(-36.0, 6.0);
+    masterKnob.setSkewFactorFromMidPoint(-6.0);
+    masterKnob.setDoubleClickReturnValue(true, 0.0);
+    masterKnob.setValue(proc.masterDb.load(), juce::dontSendNotification);
+    masterKnob.onValueChange = [this] { proc.masterDb = (float) masterKnob.getValue(); };
+    masterKnob.level = [this](int ch) { return proc.outputPeak(ch); };
+    for (auto* c : std::initializer_list<juce::Component*> { &playButton, &stopButton, &loopButton, &overview, &masterKnob }) content.addAndMakeVisible(*c);
+    fxPage.onMixChanged = [this] { loopView.repaint(); };
+    content.addChildComponent(fxPage);
+
+    // ---- inspector
+    regenButton.help = utf8("Regerar a frase: escreve outra frase no lugar desta, com o mesmo papel. O resto do loop fica.");
+    regenButton.onClick = [this] { proc.regeneratePhrase(phrase); };
+    lockButton.help = utf8("Cadeado: a frase fica como está no GERAR, na VARIAÇÃO e no ALEATÓRIO.");
+    lockButton.onClick = [this] { proc.togglePhraseLock(phrase); };
+    route.help = utf8("Rota da frase: arraste um ponto e as notas sobem ou descem junto, sempre na escala e caindo no acorde. A linha tracejada é a rota antes de editar.");
+    shapeControl.items = { "Sobe", "Desce", "Arco", "Vale", "Reta" };
+    shapeControl.accentSelected = true;
+    shapeControl.textSize = 13.5f;
+    shapeControl.itemHelp = { utf8("Sobe: a frase vai subindo até o fim."), utf8("Desce: começa em cima e desce."), utf8("Arco: sobe até o meio e desce."),
+                              utf8("Vale: desce até o meio e volta a subir."), utf8("Reta: fica numa região só, quase sem subir ou descer.") };
+    shapeControl.onSelect = [this](int i) { shapeControl.selected = i; proc.setPhraseShape(phrase, i); };
+    roleControl.items = { "Pergunta", "Resposta", "Gancho", "Final" };
+    roleControl.textSize = 13.5f;
+    roleControl.itemHelp = { utf8("Pergunta: a frase fica em aberto, termina longe da tônica, pedindo resposta."), utf8("Resposta: responde a anterior e resolve."),
+                             utf8("Gancho: curto e repetido, fácil de lembrar."), utf8("Final: fecha o loop na tônica.") };
+    roleControl.onSelect = [this](int i) { proc.setPhraseRole(phrase, i); };
+    endingControl.items = { utf8("Tônica"), utf8("3ª"), utf8("5ª"), "Aberto" };
+    endingControl.textSize = 13.5f;
+    endingControl.itemHelp = { utf8("Termina na tônica: sensação de ponto final."), utf8("Termina na 3ª do acorde: resolve com cor."),
+                               utf8("Termina na 5ª: firme, mas ainda segue."), utf8("Aberto: termina fora do acorde, pedindo continuação.") };
+    endingControl.onSelect = [this](int i) { proc.setPhraseEnding(phrase, i); };
+    octaveControl.items = { utf8("−1"), "0", "+1" };
+    octaveControl.itemHelp = { utf8("Oitava: a frase uma oitava abaixo."), utf8("Oitava original."), utf8("Oitava: a frase uma oitava acima.") };
+    octaveControl.onSelect = [this](int i) { proc.setPhraseOctave(phrase, i - 1); };
+    for (auto* s : { &shapeControl, &roleControl, &endingControl, &octaveControl }) { s->setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(*s); }
+    alternatives[0].name = "Mesmo ritmo"; alternatives[0].reason = "outras notas";
+    alternatives[0].help = utf8("Trocar por: o mesmo ritmo com outras notas.");
+    alternatives[0].onPick = [this] { proc.phraseSameRhythm(phrase); };
+    alternatives[1].name = "Mais simples"; alternatives[1].reason = "menos notas";
+    alternatives[1].help = utf8("Trocar por: uma versão com menos notas, mais fácil de cantar.");
+    alternatives[1].onPick = [this] { proc.phraseSimpler(phrase); };
+    alternatives[2].name = "Eco da frase 1"; alternatives[2].reason = "repete o motivo";
+    alternatives[2].help = utf8("Trocar por: a primeira frase de novo, ajustada aos acordes daqui. Dá unidade ao loop.");
+    alternatives[2].onPick = [this] { if (phrase > 0) proc.phraseEcho(phrase); };
+    feelField.label = "LEVADA";
+    feelField.help = utf8("Levada: RETO no tempo, SWING com o contratempo atrasado, TERCINA em grupos de três. Vale no próximo GERAR.");
+    feelField.onStep = [this](int d) {
+        auto& s = proc.settings();
+        s.feel = (mc::Feel) (((int) s.feel + d + (int) mc::Feel::count) % (int) mc::Feel::count);
+        note(utf8("Levada: vale no próximo GERAR."));
+        syncControls();
+    };
+    feelField.onOpen = [this] { feelField.onStep(1); };
+    kitField.label = "TIMBRE";
+    kitField.help = utf8("Timbre: o conjunto de sons (melodia, acordes e grave). Muda só o som, as notas ficam.");
+    kitField.onStep = [this](int d) {
+        proc.kit = (proc.kit + d + Sets::kitCount) % Sets::kitCount;
+        if (const int v = Sets::kit(proc.kit).vibe; v >= 0) proc.setVibe((mc::Vibe) v);
+        syncControls();
+    };
+    kitField.onOpen = [this] { showKitMenu(); };
+    for (auto& a : alternatives) { a.setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(a); }
+    for (auto* c : std::initializer_list<juce::Component*> { &regenButton, &lockButton, &route, &feelField, &kitField }) content.addAndMakeVisible(*c);
+    feelField.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    kitField.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+
+    // ---- knobs
+    setupKnob(densityKnob, "DENSIDADE", "VAZIA", "MÁXIMA", { "Vazia", "Leve", "Média", "Cheia", "Máxima" },
+              { "poucas notas, bastante espaço", "notas espaçadas", "o equilíbrio do estilo", "bem movimentada", "o máximo de notas" },
+              "DENSIDADE: quantas notas a melodia tem. Vale no próximo GERAR.");
+    setupKnob(registerKnob, "REGISTRO", "GRAVE", "ALTO", { "Grave", "Médio-grave", "Médio", "Agudo", "Alto" },
+              { "embaixo, perto do grave", "um pouco abaixo do meio", "a região do canto", "acima do meio", "lá em cima" },
+              "REGISTRO: a altura da melodia. Vale no próximo GERAR.");
+    setupKnob(leapKnob, "SALTOS", "LISO", "PULOS", { "Liso", "Pequenos", "Normal", "Grandes", "Pulos" },
+              { "anda nota a nota", "intervalos curtos", "como o estilo pede", "intervalos largos", "pulos de oitava" },
+              "SALTOS: o tamanho dos intervalos entre as notas. Vale no próximo GERAR.");
+    setupKnob(repeatKnob, "REPETIÇÃO", "SEMPRE NOVA", "MANTRA", { "Sempre nova", "Pouca", "Normal", "Gancho", "Mantra" },
+              { "cada frase diferente", "o motivo volta pouco", "como o estilo pede", "o motivo volta como refrão", "o mesmo motivo o tempo todo" },
+              "REPETIÇÃO: quanto o motivo volta ao longo do loop. Vale no próximo GERAR.");
+    setupKnob(humanizeKnob, "HUMANIZAR", "OFF", "AO VIVO", { "Off", "Leve", "Médio", "Solto", "Ao vivo" },
+              { "tudo na grade", "um respiro no tempo", "tempo e força variando", "bem solto", "como tocado ao vivo" },
+              "HUMANIZAR: pequenas variações de tempo e força ao tocar e exportar. As notas na tela ficam na grade.");
+    auto knobChanged = [this](int which, int v) {
+        auto& s = proc.settings();
+        if (which == 0) s.densityLevel = v; else if (which == 1) s.registerLevel = v; else if (which == 2) s.leapLevel = v; else if (which == 3) s.repeatLevel = v;
+        else { proc.setHumanize(v); return; }
+        note(utf8("Vale no próximo GERAR: a melodia de agora fica."));
+    };
+    const std::array<mui::SteppedKnob*, 5> knobs { &densityKnob, &registerKnob, &leapKnob, &repeatKnob, &humanizeKnob };
+    for (int i = 0; i < 5; ++i) { knobs[(size_t) i]->onChange = [knobChanged, i](int v) { knobChanged(i, v); }; content.addAndMakeVisible(*knobs[(size_t) i]); }
+
+    // ---- actions
+    variationButton.help = utf8("VARIAÇÃO: uma parente da melodia de agora, com a mesma cara. Frases com cadeado ficam.");
+    variationButton.onClick = [this] { proc.variation(); };
+    randomButton.help = utf8("ALEATÓRIO: sorteia estilo, clima, timbre e os knobs, e gera tudo de novo.");
+    randomButton.onClick = [this] { proc.randomize(); };
+    generateButton.help = utf8("GERAR: acordes, grave e melodia novos com tudo que está escolhido. Com o LINK, usa os acordes do Chord Code. Frases com cadeado ficam.");
+    generateButton.onClick = [this] { proc.generateAll(); };
+    midiTile.text = "MIDI";
+    midiTile.help = utf8("MIDI: arraste pra DAW (ou clique pra abrir a pasta). Na configuração dá pra levar acordes e grave junto.");
+    midiTile.dragAction = [this] { dragOut(false); };
+    midiTile.clickAction = [this] { revealForDrag(false); };
+    wavTile.text = "WAV";
+    wavTile.help = utf8("WAV: o loop gravado com o timbre e os efeitos. Arraste pra DAW ou clique pra abrir a pasta.");
+    wavTile.dragAction = [this] { dragOut(true); };
+    wavTile.clickAction = [this] { revealForDrag(true); };
+    for (auto* c : std::initializer_list<juce::Component*> { &variationButton, &randomButton, &generateButton, &midiTile, &wavTile }) {
+        c->setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        content.addAndMakeVisible(*c);
+    }
+    content.addAndMakeVisible(help);
     addChildComponent(overlay);
 
+    checkForUpdates(true);
     proc.addChangeListener(this);
-    syncControls();
     constrainer.setFixedAspectRatio((double) Theme::width / Theme::height);
-    constrainer.setSizeLimits(Theme::width / 2, Theme::height / 2, Theme::width * 2, Theme::height * 2);
+    const int w100 = Theme::windowWidth, h100 = juce::roundToInt((float) Theme::windowWidth * Theme::height / Theme::width);
+    constrainer.setSizeLimits(w100 / 2, h100 / 2, w100 * 2, h100 * 2);
     setConstrainer(&constrainer);
     setResizable(true, true);
     const float scale = license->getWindowScale();
-    setSize(juce::roundToInt(Theme::width * scale), juce::roundToInt(Theme::height * scale));
+    setSize(juce::roundToInt((float) w100 * scale), juce::roundToInt((float) h100 * scale));
     license->addChangeListener(this);
+    syncControls();
+    updateHelp();
     startTimerHz(30);
     juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MelodyCodeEditor>(this)] {
         if (safe != nullptr) safe->checkLicense();
@@ -1042,30 +865,91 @@ MelodyCodeEditor::~MelodyCodeEditor() {
     setLookAndFeel(nullptr);
 }
 
+void MelodyCodeEditor::note(const juce::String& text) {
+    noteText = text;
+    noteUntil = juce::Time::getMillisecondCounter() + 3500;
+    help.setText(text);
+}
+
+void MelodyCodeEditor::selectPhrase(int i) {
+    phrase = juce::jlimit(0, juce::jmax(0, proc.phraseCount() - 1), i);
+    shapeControl.selected = -1;
+    loopView.selectedPhrase = phrase;
+    route.setPhrase(phrase, true);
+    syncControls();
+}
+
 void MelodyCodeEditor::syncControls() {
     const auto& s = proc.settings();
-    keyBox.setSelectedId(s.key + 2, juce::dontSendNotification);
-    scaleBox.setSelectedId(s.scale + 2, juce::dontSendNotification);
-    styleBox.setSelectedId((int) s.style + 1, juce::dontSendNotification);
-    vibeBox.setSelectedId((int) s.vibe + 1, juce::dontSendNotification);
-    soundBox.setSelectedId(proc.kit + 1, juce::dontSendNotification);
-    role.setSelected((int) s.role);
-    density.setSelected((int) s.density);
-    range.setSelected((int) s.range);
-    feel.setSelected((int) s.feel);
-    bars.setSelected(s.bars == 2 ? 0 : s.bars == 4 ? 1 : 2);
-    bpm.setValue(proc.bpm, juce::dontSendNotification);
-    play.setButtonText(proc.isPlaying() ? "PARAR" : "OUVIR");
-    play.icon = proc.isPlaying() ? Icon::stop : Icon::play;
-    play.lit = proc.isPlaying();
-    play.repaint();
-    roll.refresh();
+    const auto pat = proc.pattern();
+    const bool linked = proc.linkDrives();
+    const auto& lk = proc.linkState();
+    const bool followKey = linked && proc.follow.keyScale;
+
+    keyChip.linked = scaleChip.linked = followKey;
+    if (followKey) { keyChip.value = lk.keyName; scaleChip.value = AMUI::displayCase(lk.scaleName); }
+    else {
+        keyChip.value = noteNames[s.key < 0 ? pat.key : juce::jlimit(0, 11, s.key)];
+        scaleChip.value = AMUI::displayCase(utf8(ccp::scaleName(s.scale < 0 ? pat.scale : (ccp::ScaleType) s.scale)));
+    }
+    styleChip.value = AMUI::displayCase(utf8(mc::styleName(s.style == mc::Style::automatic ? pat.style : s.style)));
+    keyChip.label = !followKey && s.key < 0 ? utf8("TOM · PADRÃO") : juce::String("TOM");
+    scaleChip.label = !followKey && s.scale < 0 ? utf8("ESCALA · PADRÃO") : juce::String("ESCALA");
+    styleChip.label = s.style == mc::Style::automatic ? utf8("ESTILO · PADRÃO") : juce::String("ESTILO");
+    vibeChip.value = AMUI::displayCase(utf8(mc::vibeName(s.vibe)));
+    for (auto* c : { &keyChip, &scaleChip, &styleChip, &vibeChip }) c->repaint();
+
+    const int ch = proc.linkChannel();
+    const auto status = proc.linkStatus();
+    linkPill.on = ch > 0;
+    linkPill.live = ch > 0 && status == MelodyCodeProcessor::LinkStatus::live;
+    linkPill.text = ch > 0 ? utf8("LINK · CANAL ") + juce::String(ch) : juce::String("LINK");
+    syncPill.on = syncPill.live = proc.syncToHost.load();
+    syncPill.live = proc.syncToHost.load() && proc.hostIsPlaying();
+    syncPill.text = utf8("SYNC · ") + juce::String(proc.bpm) + " BPM";
+    if (!proc.syncToHost.load()) syncPill.text = juce::String(proc.bpm) + " BPM";
+    midiPill.on = proc.midiOut.load();
+    midiPill.text = "MIDI OUT";
+    for (auto* pl : { &linkPill, &syncPill, &midiPill }) pl->repaint();
+    settingsButton.dot = update.state == UpdateStatus::available;
+
+    barsControl.selected = s.bars == 2 ? 0 : s.bars == 4 ? 1 : 2;
+    barsControl.repaint();
+    playButton.setOn(proc.isPlaying());
+    loopButton.setOn(proc.loop.load());
+
+    phrase = juce::jlimit(0, juce::jmax(0, proc.phraseCount() - 1), phrase);
+    loopView.selectedPhrase = phrase;
+    loopView.linkedChords = !pat.linked.empty();
+    loopView.refresh();
+    overview.pat = pat;
+    overview.repaint();
+    const bool fresh = (juce::uint64) pat.seed != shownSeed;
+    shownSeed = pat.seed;
+    route.setPhrase(phrase, fresh);
+    const auto& ph = proc.phrase(phrase);
+    roleControl.selected = ph.role;
+    endingControl.selected = ph.ending;
+    octaveControl.selected = ph.octave + 1;
+    lockButton.setIcon(ph.locked ? Icon::lock : Icon::unlock);
+    lockButton.setOn(ph.locked);
+    alternatives[2].setEnabled(phrase > 0);
+    alternatives[2].setAlpha(phrase > 0 ? 1.0f : 0.4f);
+    for (auto* c : { &roleControl, &endingControl, &octaveControl, &shapeControl }) c->repaint();
+
+    feelField.value = AMUI::displayCase(utf8(mc::feelName(s.feel)));
+    kitField.value = AMUI::displayCase(utf8(Sets::kit(proc.kit).name));
+    feelField.repaint(); kitField.repaint();
+    auto level = [](int v) { return v < 0 ? 2 : v; };
+    densityKnob.setQuiet(level(s.densityLevel)); registerKnob.setQuiet(level(s.registerLevel)); leapKnob.setQuiet(level(s.leapLevel));
+    repeatKnob.setQuiet(level(s.repeatLevel)); humanizeKnob.setQuiet(juce::jmax(0, s.humanize));
+    masterKnob.setValue(proc.masterDb.load(), juce::dontSendNotification);
+    if (fxShown) fxPage.sync();
     content.repaint();
 }
 
 void MelodyCodeEditor::changeListenerCallback(juce::ChangeBroadcaster* source) {
     if (source == static_cast<juce::ChangeBroadcaster*>(&license.getObject())) {
-        // A revoked license locks the window again; a new activation is handled by its panel.
         if (license->getStatus() != LicenseManager::Status::active) checkLicense();
         overlay.repaint();
         return;
@@ -1073,27 +957,145 @@ void MelodyCodeEditor::changeListenerCallback(juce::ChangeBroadcaster* source) {
     syncControls();
 }
 
+void MelodyCodeEditor::updateHelp() {
+    if (noteUntil != 0) {
+        if (juce::Time::getMillisecondCounter() < noteUntil) return;
+        noteUntil = 0;
+    }
+    juce::String text;
+    auto* under = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse();
+    for (auto* c = under; c != nullptr && c != this; c = c->getParentComponent()) {
+        if (auto* k = dynamic_cast<mui::SteppedKnob*>(c)) { text = k->helpText(); break; }
+        if (auto* s = dynamic_cast<mui::Segmented*>(c)) { text = s->currentHelp(); break; }
+        if (auto* h = dynamic_cast<mui::Helpful*>(c); h != nullptr && h->help.isNotEmpty()) { text = h->help; break; }
+    }
+    if (text.isEmpty())
+        text = proc.linkHasNews() ? utf8("O Chord Code mudou os acordes. Aperte GERAR pra melodia seguir os acordes novos (a de agora fica até lá).")
+                                  : utf8("Passe o mouse em qualquer controle pra ver o que ele faz. ESPAÇO toca e para.");
+    help.setText(text);
+}
+
 void MelodyCodeEditor::timerCallback() {
-    if (proc.isPlaying()) roll.repaint();
+    if (proc.isPlaying() || proc.playheadTicks() >= 0.0) {
+        loopView.repaint();
+        overview.repaint();
+        content.repaint(editorPanel.getX(), editorPanel.getBottom() - 80, 400, 80);
+    }
+    if (playButton.isOn() != proc.isPlaying()) playButton.setOn(proc.isPlaying());
+    masterKnob.repaint();
+    if (settingsButton.dot) settingsButton.repaint();
+    updateHelp();
     if (++licenseTicks >= 30 * 60) { licenseTicks = 0; license->revalidate(); }
-    if (hintUntil && juce::Time::getMillisecondCounter() > hintUntil) { hintUntil = 0; hint.clear(); content.repaint(); }
+    static int slow = 0;
+    if (++slow >= 15) { slow = 0; content.repaint(editorPanel.getX(), editorPanel.getY(), 760, 56); }   // LINK news line
 }
 
-// A changed setting rewrites the pattern right away, unless the user has edited the notes by hand:
-// then the edit is kept and the setting applies to the next GERAR / NOVA MELODIA / VARIAÇÃO.
-void MelodyCodeEditor::refreshAfterSetting(bool harmonyToo) {
-    if (proc.melodyEdited()) { showHint(utf8("Notas editadas mantidas: a mudan\xc3\xa7" "a vale na pr\xc3\xb3xima gera\xc3\xa7\xc3\xa3o")); return; }
-    if (harmonyToo) proc.applySettings(); else proc.newMelody();
+bool MelodyCodeEditor::keyPressed(const juce::KeyPress& key) {
+    if (key == juce::KeyPress::spaceKey && !key.getModifiers().isAnyModifierKeyDown()) {
+        proc.setPlaying(!proc.isPlaying());
+        syncControls();
+        return true;
+    }
+    return false;
 }
 
-void MelodyCodeEditor::showHint(const juce::String& text) {
-    hint = text;
-    hintUntil = juce::Time::getMillisecondCounter() + 2500;
+void MelodyCodeEditor::showFxPage(bool show) {
+    fxShown = show;
+    pageTabs.selected = show ? 1 : 0;
+    pageTabs.repaint();
+    fxPage.setVisible(show);
+    for (auto* c : std::initializer_list<juce::Component*> { &barsControl, &viewControl, &loopView, &overview, &loopButton, &regenButton, &lockButton, &route,
+                                                             &shapeControl, &roleControl, &endingControl, &octaveControl, &feelField, &kitField,
+                                                             &densityKnob, &registerKnob, &leapKnob, &repeatKnob, &humanizeKnob,
+                                                             &variationButton, &randomButton, &generateButton, &midiTile, &wavTile })
+        c->setVisible(!show);
+    for (auto& a : alternatives) a.setVisible(!show);
+    if (show) fxPage.sync();
+    layoutTransport();
     content.repaint();
 }
 
+void MelodyCodeEditor::showMenu(int which, juce::Component& target) {
+    juce::PopupMenu m;
+    const auto& s = proc.settings();
+    if (which == 0) {
+        m.addItem(1, utf8("Padrão (sorteia)"), true, s.key < 0);
+        for (int i = 0; i < 12; ++i) m.addItem(i + 2, noteNames[i], true, s.key == i);
+    } else if (which == 1) {
+        m.addItem(1, utf8("Padrão (do estilo)"), true, s.scale < 0);
+        for (int i = 0; i < (int) ccp::ScaleType::count; ++i) m.addItem(i + 2, AMUI::displayCase(utf8(ccp::scaleName((ccp::ScaleType) i))), true, s.scale == i);
+    } else if (which == 2) {
+        for (int i = 0; i < (int) mc::Style::count; ++i) m.addItem(i + 1, i == 0 ? utf8("Padrão (sorteia)") : AMUI::displayCase(utf8(mc::styleName((mc::Style) i))), true, (int) s.style == i);
+    } else {
+        for (int i = 0; i < (int) mc::Vibe::count; ++i) m.addItem(i + 1, AMUI::displayCase(utf8(mc::vibeName((mc::Vibe) i))), true, (int) s.vibe == i);
+    }
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target).withMinimumWidth(target.getWidth() * getWidth() / Theme::width),
+                    [safe = juce::Component::SafePointer<MelodyCodeEditor>(this), which](int r) {
+        if (safe == nullptr || r <= 0) return;
+        auto& st = safe->proc.settings();
+        if (which == 0) st.key = r - 2;
+        else if (which == 1) st.scale = r - 2;
+        else if (which == 2) st.style = (mc::Style) (r - 1);
+        else { safe->proc.setVibe((mc::Vibe) (r - 1)); safe->syncControls(); return; }
+        if (which <= 1 && safe->proc.linkDrives() && safe->proc.follow.keyScale)
+            safe->note(utf8("O LINK está seguindo o tom e a escala do Chord Code. Desligue isso no menu do LINK pra usar o seu."));
+        else safe->note(utf8("Vale no próximo GERAR: a melodia de agora fica."));
+        safe->syncControls();
+    });
+}
+
+void MelodyCodeEditor::showLinkMenu() {
+    juce::PopupMenu m;
+    const int ch = proc.linkChannel();
+    m.addSectionHeader(utf8("LINK com o Chord Code"));
+    m.addItem(1, "Desligado", true, ch == 0);
+    for (int c = 1; c <= AudioMakersLink::channelCount; ++c)
+        m.addItem(c + 1, utf8("Canal ") + juce::String(c) + utf8("  ·  ") + proc.linkSummary(c), true, ch == c);
+    m.addSeparator();
+    m.addSectionHeader("Seguir do Chord Code");
+    m.addItem(10, utf8("Tom e escala"), ch > 0, proc.follow.keyScale);
+    m.addItem(11, "Acordes", ch > 0, proc.follow.chords);
+    m.addItem(12, "Compassos", ch > 0, proc.follow.bars);
+    m.addItem(13, "Estilo", ch > 0, proc.follow.style);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(linkPill).withMinimumWidth(300 * getWidth() / Theme::width),
+                    [safe = juce::Component::SafePointer<MelodyCodeEditor>(this)](int r) {
+        if (safe == nullptr || r <= 0) return;
+        auto& p = safe->proc;
+        if (r >= 1 && r <= 1 + AudioMakersLink::channelCount) {
+            p.setLinkChannel(r - 1);
+            safe->note(r == 1 ? utf8("LINK desligado: o Melody usa os próprios acordes.")
+                              : utf8("LINK no canal ") + juce::String(r - 1) + utf8(". Aperte GERAR pra melodia seguir o Chord Code."));
+        }
+        else if (r == 10) p.follow.keyScale = !p.follow.keyScale;
+        else if (r == 11) p.follow.chords = !p.follow.chords;
+        else if (r == 12) p.follow.bars = !p.follow.bars;
+        else if (r == 13) p.follow.style = !p.follow.style;
+        safe->syncControls();
+    });
+}
+
+void MelodyCodeEditor::showHistory() {
+    juce::PopupMenu m;
+    for (int i = 0; i < proc.historySize(); ++i) m.addItem(i + 1, proc.historyLabel(i));
+    if (proc.historySize() == 0) m.addItem(-1, utf8("Nada ainda: aperte GERAR"), false);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(historyButton), [safe = juce::Component::SafePointer<MelodyCodeEditor>(this)](int r) {
+        if (safe != nullptr && r > 0) safe->proc.restoreHistory(r - 1);
+    });
+}
+
+void MelodyCodeEditor::showKitMenu() {
+    juce::PopupMenu m;
+    for (int k = 0; k < Sets::kitCount; ++k) m.addItem(k + 1, AMUI::displayCase(utf8(Sets::kit(k).name)), true, proc.kit == k);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(kitField), [safe = juce::Component::SafePointer<MelodyCodeEditor>(this)](int r) {
+        if (safe == nullptr || r <= 0) return;
+        safe->proc.kit = r - 1;
+        if (const int v = Sets::kit(r - 1).vibe; v >= 0) safe->proc.setVibe((mc::Vibe) v);
+        safe->syncControls();
+    });
+}
+
 juce::StringArray MelodyCodeEditor::writeMidiFiles(const juce::File& folder, const juce::String& base, juce::String& error) {
-    const auto p = proc.pattern();
+    const auto p = proc.exportPattern();
     juce::StringArray out;
     auto write = [&](const std::vector<mc::Note>& notes, const juce::String& suffix, int channel) {
         auto bytes = mc::midiBytes(notes, proc.bpm, channel, p.lengthTicks());
@@ -1112,7 +1114,7 @@ juce::StringArray MelodyCodeEditor::dragMidiFiles(juce::String& error) {
     for (const auto& dir : dragFolders()) {
         auto list = writeMidiFiles(dir, "Melody Code", error);
         if (list.size() == 3) {
-            if (!proc.dragAllLayers.load()) list.removeRange(1, list.size() - 1);   // melody only
+            if (!proc.dragAllLayers.load()) list.removeRange(1, list.size() - 1);
             return list;
         }
     }
@@ -1125,9 +1127,19 @@ juce::File MelodyCodeEditor::dragWavFile(juce::String& error) {
         const auto f = dir.getChildFile(all ? "Melody Code - Full.wav" : "Melody Code - Melody.wav");
         if (const auto made = dir.createDirectory(); made.failed()) { error << dir.getFullPathName() << "  ->  " << made.getErrorMessage() << "\n"; continue; }
         if (proc.renderWav(f, all) && f.existsAsFile() && f.getSize() > 44) return f;
-        error << f.getFullPathName() << "  ->  " << utf8("n\xc3\xa3o foi poss\xc3\xadvel gravar") << "\n";
+        error << f.getFullPathName() << "  ->  " << utf8("não foi possível gravar") << "\n";
     }
     return {};
+}
+
+void MelodyCodeEditor::dragOut(bool wav) {
+    juce::String error;
+    juce::StringArray files;
+    if (wav) { if (const auto f = dragWavFile(error); f.existsAsFile()) files.add(f.getFullPathName()); }
+    else files = dragMidiFiles(error);
+    if (files.isEmpty()) { showProblem(wav ? utf8("Não deu pra criar o WAV") : utf8("Não deu pra criar o MIDI"), error.trim()); return; }
+    if (!juce::DragAndDropContainer::performExternalDragDropOfFiles(files, false, this))
+        revealForDrag(wav);
 }
 
 void MelodyCodeEditor::revealForDrag(bool wav) {
@@ -1136,15 +1148,13 @@ void MelodyCodeEditor::revealForDrag(bool wav) {
     if (wav) file = dragWavFile(error);
     else if (const auto list = dragMidiFiles(error); !list.isEmpty()) file = juce::File(list[0]);
     if (!file.existsAsFile()) {
-        showProblem(wav ? utf8("N\xc3\xa3o deu pra criar o WAV") : utf8("N\xc3\xa3o deu pra criar o MIDI"),
-                    utf8("O Windows bloqueou a grava\xc3\xa7\xc3\xa3o em todas as pastas que o Melody Code tentou.\n\n") + error.trim()
+        showProblem(wav ? utf8("Não deu pra criar o WAV") : utf8("Não deu pra criar o MIDI"),
+                    utf8("O Windows bloqueou a gravação em todas as pastas que o Melody Code tentou.\n\n") + error.trim()
                     + utf8("\n\nSe o \"Acesso controlado a pastas\" do Windows Defender estiver ligado, libere a sua DAW e o Melody Code nele."));
         return;
     }
     file.revealToUser();
-    showProblem(wav ? utf8("WAV pronto") : utf8("MIDI pronto"),
-                utf8("Abrimos a pasta com o arquivo:\n") + file.getFileName()
-                + utf8("\n\nArraste ele da pasta direto para a sua DAW.\n(Dica: para arrastar do plugin, clique no bot\xc3\xa3o e, sem soltar, puxe at\xc3\xa9 a DAW.)"));
+    note(utf8("Pasta aberta com ") + file.getFileName() + utf8(": arraste o arquivo de lá pra DAW."));
 }
 
 void MelodyCodeEditor::showProblem(const juce::String& title, const juce::String& message) {
@@ -1152,44 +1162,50 @@ void MelodyCodeEditor::showProblem(const juce::String& title, const juce::String
                                      .withTitle(title).withMessage(message).withButton("OK").withAssociatedComponent(this), nullptr);
 }
 
-void MelodyCodeEditor::saveMidi() {
-    chooser = std::make_unique<juce::FileChooser>("Salvar MIDI", juce::File::getSpecialLocation(juce::File::userMusicDirectory).getChildFile("Melody Code.mid"), "*.mid");
-    chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
-        [this](const juce::FileChooser& fc) {
-            const auto f = fc.getResult();
-            if (f == juce::File()) return;
-            juce::String why;
-            const auto files = writeMidiFiles(f.getParentDirectory(), f.getFileNameWithoutExtension(), why);
-            if (files.size() == 3) { showHint("Salvo: " + f.getFileNameWithoutExtension() + " - Melody, Bass e Chords.mid"); return; }
-            // the chosen folder refused the write (Controlled folder access, OneDrive offline...): save somewhere safe and show it
-            juce::String error;
-            for (const auto& dir : dragFolders())
-                if (const auto saved = writeMidiFiles(dir, f.getFileNameWithoutExtension(), error); saved.size() == 3) {
-                    juce::File(saved[0]).revealToUser();
-                    showProblem(utf8("MIDI salvo em outra pasta"), utf8("O Windows n\xc3\xa3o deixou salvar em:\n") + f.getParentDirectory().getFullPathName()
-                                + "\n(" + why.trim() + ")" + utf8("\n\nSalvamos aqui e abrimos a pasta:\n") + dir.getFullPathName());
-                    return;
-                }
-            showProblem(utf8("N\xc3\xa3o deu pra salvar o MIDI"), why.trim() + "\n\n" + error.trim());
-        });
-}
-
 void MelodyCodeEditor::openSettings() {
-    auto panel = std::make_unique<SettingsPanel>(proc, update, [this] { overlay.dismiss(); }, [this] { bpm.setValue(proc.bpm, juce::dontSendNotification); content.repaint(); },
+    auto panel = std::make_unique<SettingsPanel>(proc, update, [this] { overlay.dismiss(); }, [this] { syncControls(); },
                                                  [this] { checkForUpdates(false); });
     juce::Component::SafePointer<MelodyCodeEditor> safe(this);
-    panel->windowScale = [safe] { return safe != nullptr ? (float) safe->getWidth() / (float) Theme::width : 1.0f; };
+    panel->windowScale = [safe] { return safe != nullptr ? safe->panelScale() : 1.0f; };
     panel->setWindowScale = [safe](float s) { if (safe != nullptr) safe->applyWindowScale(s); };
     panel->licenseEmail = [safe] { return safe != nullptr ? safe->license->getEmail() : juce::String(); };
     panel->changeLicense = [safe] { if (safe != nullptr) safe->showLicense(LicensePanel::Mode::change); };
-    overlay.present(*this, std::move(panel), (float) getWidth() / (float) Theme::width);
+    panel->openManual = [safe] { if (safe != nullptr) safe->openManual(); };
+    panel->showWelcome = [safe] { if (safe != nullptr) safe->showWelcome(); };
+    overlay.present(*this, std::move(panel), panelScale());
     overlay.grabKeyboardFocus();
 }
 
-// Resizes the open window and keeps the size as the default for every new Melody Code window.
+void MelodyCodeEditor::showWelcome() {
+    license->setPreference("welcomeShown", 2.0);
+    auto panel = std::make_unique<WelcomePanel>();
+    juce::Component::SafePointer<MelodyCodeEditor> safe(this);
+    panel->onClose = [safe] { if (safe != nullptr) { safe->overlay.dismiss(); safe->grabKeyboardFocus(); } };
+    panel->onManual = [safe] { if (safe != nullptr) safe->openManual(); };
+    overlay.present(*this, std::move(panel), panelScale());
+    overlay.grabKeyboardFocus();
+}
+
+// The PDF tutorial ships inside the plugin; it is written next to the user's files and opened in the PDF reader.
+void MelodyCodeEditor::openManual() {
+    int size = 0;
+    const char* data = MelodyCodeManual::getNamedResource("Melody_Code_Manual_pdf", size);
+    if (data == nullptr || size <= 0) return;
+    const juce::String name = "Melody Code " JucePlugin_VersionString " - Manual.pdf";
+    for (auto folder : { juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Audio Makers"),
+                         juce::File::getSpecialLocation(juce::File::tempDirectory) }) {
+        const auto file = folder.getChildFile(name);
+        if (file.getSize() != (juce::int64) size) {
+            folder.createDirectory();
+            file.replaceWithData(data, (size_t) size);
+        }
+        if (file.getSize() == (juce::int64) size && file.startAsProcess()) return;
+    }
+}
+
 void MelodyCodeEditor::applyWindowScale(float scale) {
     license->setWindowScale(scale);
-    setSize(juce::roundToInt(Theme::width * scale), juce::roundToInt(Theme::height * scale));
+    setSize(juce::roundToInt((float) Theme::windowWidth * scale), juce::roundToInt((float) Theme::windowWidth * Theme::height / Theme::width * scale));
     overlay.repaint();
 }
 
@@ -1198,6 +1214,7 @@ void MelodyCodeEditor::checkLicense() {
     if (status == LicenseManager::Status::active) {
         if (dynamic_cast<LicensePanel*>(overlay.getPanel()) != nullptr) overlay.dismiss();
         license->revalidate(true);
+        if (license->getPreference("welcomeShown", 0.0) < 2.0 && !overlay.isPresenting()) showWelcome();
         return;
     }
     if (auto* current = dynamic_cast<LicensePanel*>(overlay.getPanel()); current != nullptr && current->isLocked()) return;
@@ -1213,12 +1230,15 @@ void MelodyCodeEditor::showLicense(LicensePanel::Mode mode) {
         safe->license->activate(email, [safe, safePanel](LicenseManager::Outcome outcome) {
             const bool ok = outcome.kind == LicenseManager::Outcome::Kind::authorized;
             if (safePanel != nullptr) safePanel->finish(ok, outcome.message);
-            if (ok && safe != nullptr && safe->overlay.getPanel() == safePanel.getComponent()) safe->overlay.dismiss();
+            if (ok && safe != nullptr && safe->overlay.getPanel() == safePanel.getComponent()) {
+                safe->overlay.dismiss();
+                if (safe->license->getPreference("welcomeShown", 0.0) < 2.0) safe->showWelcome();
+            }
         });
     };
     panel->onCancel = [safe] { if (safe != nullptr) safe->openSettings(); };
     const bool locked = mode != LicensePanel::Mode::change;
-    overlay.present(*this, std::move(panel), (float) getWidth() / (float) Theme::width, locked);
+    overlay.present(*this, std::move(panel), panelScale(), locked);
     overlay.grabKeyboardFocus();
 }
 
@@ -1230,8 +1250,8 @@ void MelodyCodeEditor::checkForUpdates(bool silent) {
         auto& u = safe->update;
         if (r.succeeded) { u.state = r.updateAvailable ? UpdateStatus::available : UpdateStatus::upToDate; u.latest = r.latestVersion; u.url = r.downloadUrl; }
         else if (!silent) u.state = UpdateStatus::failed;
-        safe->gear.dot = u.state == UpdateStatus::available;
-        safe->gear.repaint();
+        safe->settingsButton.dot = u.state == UpdateStatus::available;
+        safe->settingsButton.repaint();
         safe->overlay.repaint();
     });
 }
@@ -1242,63 +1262,82 @@ void MelodyCodeEditor::resized() {
     content.setBounds(0, 0, Theme::width, Theme::height);
     content.setTransform(juce::AffineTransform::scale((float) getWidth() / (float) Theme::width));
     layout();
-    overlay.rescale(getLocalBounds(), (float) getWidth() / (float) Theme::width);
-}
-
-namespace L {
-constexpr int pad = 24, headerH = 72, labelY = 90, selY = 108, rollY = 168, rollH = 372, ctlY = 576, ctlH = 80, ctl2Y = 668, ctl2H = 64, actY = 744;
+    overlay.rescale(getLocalBounds(), panelScale());
 }
 
 void MelodyCodeEditor::layout() {
-    const int W = Theme::width - 2 * L::pad;
+    // header
+    pageTabs.setBounds(218, 14, 170, 40);
     {
-        const int gap = 12, w = (W - 4 * gap) / 5;
-        int x = L::pad;
-        for (auto* b : { &keyBox, &scaleBox, &styleBox, &vibeBox, &soundBox }) { b->setBounds(x, L::selY, w, AMUI::Size::field); x += w + gap; }
-        // timbre arrows live inside the field, left of its chevron
-        const auto r = soundBox.getBounds();
-        soundNext.setBounds(r.getRight() - 40 - 28, r.getY() + 8, 28, 28);
-        soundPrev.setBounds(r.getRight() - 40 - 58, r.getY() + 8, 28, 28);
+        int x = 470;
+        for (auto* c : { &keyChip, &scaleChip, &styleChip, &vibeChip }) { c->setBounds(x, 15, 142, 38); x += 150; }
     }
-    roll.setBounds(L::pad, L::rollY, W, L::rollH);
-    gear.setBounds(Theme::width - L::pad - 40, 16, 40, 40);
-    {
-        const int gap = 12, w5 = (W - 4 * gap) / 5, w4 = (W - 3 * gap) / 4;
-        int x = L::pad;
-        for (auto* s : { &role, &feel, &density, &range, &bars }) { s->setBounds(x + 12, L::ctlY + 32, w5 - 24, 36); x += w5 + gap; }
-        x = L::pad;
-        for (auto* s : { &bpm, &melVol, &chordVol, &bassVol }) { s->setBounds(x + 12, L::ctl2Y + 30, w4 - 24 - 40, 24); x += w4 + gap; }
+    historyButton.setBounds(1074, 15, 38, 38);
+    linkPill.setBounds(1124, 15, 150, 38);
+    syncPill.setBounds(1282, 15, 142, 38);
+    midiPill.setBounds(1432, 15, 98, 38);
+    settingsButton.setBounds(1538, 15, 38, 38);
+
+    // editor panel
+    barsControl.setBounds(740, 102, 128, 36);
+    viewControl.setBounds(880, 102, 300, 36);
+    loopView.setBounds(44, 146, 1136, 460);
+    fxPage.setBounds(0, 70, Theme::width, 870);
+    layoutTransport();
+
+    // inspector
+    const int ix = inspectorPanel.getX() + 20, iw = inspectorPanel.getWidth() - 40;
+    regenButton.setBounds(ix + iw - 80, 124, 36, 36);
+    lockButton.setBounds(ix + iw - 36, 124, 36, 36);
+    route.setBounds(ix, 198, iw, 100);
+    shapeControl.setBounds(ix, 306, iw, 34);
+    roleControl.setBounds(ix, 372, iw, 38);
+    endingControl.setBounds(ix, 440, 200, 38);
+    octaveControl.setBounds(ix + 212, 440, iw - 212, 38);
+    for (int i = 0; i < 3; ++i) alternatives[(size_t) i].setBounds(ix, 508 + i * 40, iw, 34);
+    feelField.setBounds(ix, 640, 146, 46);
+    kitField.setBounds(ix + 166, 640, iw - 166, 46);
+
+    // knobs
+    const std::array<mui::SteppedKnob*, 5> knobs { &densityKnob, &registerKnob, &leapKnob, &repeatKnob, &humanizeKnob };
+    const float kw = (float) knobPanel.getWidth() / 5.0f;
+    for (int i = 0; i < 5; ++i) knobs[(size_t) i]->setBounds(knobPanel.getX() + juce::roundToInt(kw * (float) i + kw * 0.5f) - 110, knobPanel.getY() + 14, 220, 200);
+
+    // actions
+    const int ax = actionPanel.getX() + 20, aw = actionPanel.getWidth() - 40, half = (aw - 12) / 2;
+    variationButton.setBounds(ax, 730, half, 46);
+    randomButton.setBounds(ax + half + 12, 730, half, 46);
+    generateButton.setBounds(ax, 788, aw, 64);
+    midiTile.setBounds(ax, 864, half, 50);
+    wavTile.setBounds(ax + half + 12, 864, half, 50);
+    help.setBounds(24, 948, 1552, 34);
+}
+
+void MelodyCodeEditor::layoutTransport() {
+    if (fxShown) {
+        const auto t = fxPage.transportBounds().translated(0, 70);
+        playButton.setBounds(t.getX() + 22, t.getCentreY() - 32, 64, 64);
+        stopButton.setBounds(t.getX() + 104, t.getCentreY() - 20, 40, 40);
+        masterKnob.setBounds(t.getRight() - 24 - 230, t.getCentreY() - 28, 230, 56);
+        for (auto* c : std::initializer_list<juce::Component*> { &playButton, &stopButton, &masterKnob }) c->toFront(false);
+        return;
     }
-    {   // one action bar, same order as Chord Code; widths follow the labels, the spare room is shared out
-        std::initializer_list<ActionButton*> bar { &play, &vari, &newMel, &gen, &historyBtn, &dragBtn, &dragWav, &save };
-        const int gap = 10;
-        std::vector<int> widths;
-        int used = gap * ((int) bar.size() - 1);
-        for (auto* b : bar) {
-            const auto f = b->hero ? Theme::semi(15.0f).withExtraKerningFactor(AMUI::kerningHero) : Theme::button(13.0f);
-            int w = (int) std::ceil(juce::GlyphArrangement::getStringWidth(f, b == &play ? juce::String("PARAR") : b->getButtonText())) + AMUI::Size::icon + 8 + 32;
-            if (b->hero) w = juce::jmax(w, 190);
-            widths.push_back(w); used += w;
-        }
-        const int extra = juce::jmax(0, W - used) / (int) bar.size();
-        int x = L::pad, i = 0;
-        for (auto* b : bar) {
-            const int w = (i == (int) bar.size() - 1) ? L::pad + W - x : widths[(size_t) i] + extra;
-            b->setBounds(x, L::actY, w, AMUI::Size::buttonLarge);
-            x += w + gap; ++i;
-        }
-    }
+    const int y = editorPanel.getBottom() - 74;
+    playButton.setBounds(40, y + 4, 62, 62);
+    stopButton.setBounds(114, y + 15, 40, 40);
+    loopButton.setBounds(164, y + 15, 40, 40);
+    overview.setBounds(336, y + 15, 560, 40);
+    masterKnob.setBounds(1030, y + 7, 150, 56);
 }
 
 void MelodyCodeEditor::paintContent(juce::Graphics& g) {
     using namespace Theme;
-    auto all = juce::Rectangle<float>(0, 0, (float) width, (float) height);
     g.fillAll(bg);
-    g.setGradientFill(juce::ColourGradient(acc.withAlpha(0.10f), 80, -80, acc.withAlpha(0.0f), 640, 300, true));
-    g.fillRect(all);
+    g.setGradientFill(juce::ColourGradient(acc.withAlpha(0.08f), 80, -80, acc.withAlpha(0.0f), 700, 360, true));
+    g.fillRect(0, 0, width, height);
 
-    // header: mark + wordmark on the left, summary pill and settings on the right
-    auto logo = juce::Rectangle<float>((float) L::pad, 18, 36, 36);
+    // header: logo
+    auto logo = juce::Rectangle<float>(24, 16, 36, 36);
     g.setGradientFill(accent(logo));
     g.fillRoundedRectangle(logo, 10);
     drawIcon(g, Icon::note, juce::Rectangle<float>(22, 22).withCentre(logo.getCentre()), ink);
@@ -1306,62 +1345,65 @@ void MelodyCodeEditor::paintContent(juce::Graphics& g) {
     g.setFont(word);
     g.setColour(fg);
     const float tx = logo.getRight() + 14;
-    g.drawText("MELODY", juce::Rectangle<float>(tx, 18, 140, 36), juce::Justification::centredLeft);
+    g.drawText("MELODY", juce::Rectangle<float>(tx, 16, 140, 36), juce::Justification::centredLeft);
     const float mw = juce::GlyphArrangement::getStringWidth(word, "MELODY ");
-    auto codeR = juce::Rectangle<float>(tx + mw, 18, 100, 36);
+    auto codeR = juce::Rectangle<float>(tx + mw, 16, 100, 36);
     g.setGradientFill(juce::ColourGradient(acc, codeR.getX(), 0, acc2, codeR.getX() + 70, 0, false));
     g.drawText("CODE", codeR, juce::Justification::centredLeft);
+    g.setColour(juce::Colour(0xff1a1e26));
+    g.fillRect(0, 68, width, 1);
 
-    const auto& s = proc.settings();
-    const auto dot = utf8("  \xc2\xb7  ");
-    const auto shownPat = proc.pattern();
-    const auto arrow = utf8(" \xe2\x86\x92 ");
-    const auto padrao = utf8("PADR\xc3\x83O") + arrow;
-    const juce::String info = (s.style == mc::Style::automatic ? padrao : juce::String()) + utf8(mc::styleName(shownPat.style))
-                            + dot + (s.key < 0 || s.scale < 0 ? padrao : juce::String()) + juce::String(noteNames[shownPat.key]) + " " + utf8(ccp::scaleName(shownPat.scale))
-                            + dot + utf8(mc::vibeName(s.vibe)) + dot + juce::String(s.bars) + " COMPASSOS" + dot + juce::String(proc.bpm) + " BPM";
-    g.setFont(button(12.0f));
-    const float iw = juce::GlyphArrangement::getStringWidth(g.getCurrentFont(), info) + 44;
-    auto pill = juce::Rectangle<float>((float) (width - L::pad) - 40 - 12 - iw, 18, iw, 36);
-    g.setColour(panel); g.fillRoundedRectangle(pill, 18);
-    g.setColour(line); g.drawRoundedRectangle(pill.reduced(0.5f), 18, 1);
-    g.setColour(acc); g.fillEllipse(pill.getX() + 16, pill.getCentreY() - 3, 6, 6);
-    g.setColour(mute); g.drawText(info, pill.withTrimmedLeft(30).withTrimmedRight(14), juce::Justification::centredLeft);
-    g.setColour(line);
-    g.fillRect(0.0f, (float) L::headerH, (float) width, 1.0f);
+    if (fxShown) return;
 
-    auto caption = [&](const juce::String& t, float x, float y) {
-        g.setColour(mute);
-        g.setFont(label());
-        g.drawText(t, juce::Rectangle<float>(x, y, 300, 14), juce::Justification::centredLeft);
-    };
-    caption("TOM", (float) keyBox.getX(), L::labelY); caption("ESCALA", (float) scaleBox.getX(), L::labelY); caption("ESTILO", (float) styleBox.getX(), L::labelY);
-    caption("CLIMA", (float) vibeBox.getX(), L::labelY); caption("TIMBRE", (float) soundBox.getX(), L::labelY);
+    // panels
+    for (auto r : { editorPanel, inspectorPanel, knobPanel, actionPanel }) drawPanel(g, r.toFloat(), 18.0f);
 
-    const auto hintArea = juce::Rectangle<float>((float) L::pad, (float) (L::rollY + L::rollH + 8), 1000, 18);
-    g.setColour(hint.isNotEmpty() ? acc : quiet.brighter(0.25f));
-    g.setFont(font(12.0f));
-    g.drawText(hint.isNotEmpty() ? hint
-               : utf8("Clique no grid pra criar nota  \xc2\xb7  arraste pra mover  \xc2\xb7  puxe a ponta pra alongar  \xc2\xb7  duplo clique ou Delete apaga  \xc2\xb7  \xe2\x86\x91\xe2\x86\x93 muda a nota"),
-               hintArea, juce::Justification::centredLeft);
+    const auto pat = proc.pattern();
+    // editor title
+    overline(g, "MELODIA", { 44, 108, 120, 24 }, inkText, 12.5f);
+    juce::String info;
+    if (proc.linkHasNews()) {
+        auto pill = juce::Rectangle<float>(152, 105, 400, 30);
+        g.setColour(acc.withAlpha(0.10f)); g.fillRoundedRectangle(pill, 15);
+        g.setColour(acc.withAlpha(0.6f)); g.drawRoundedRectangle(pill.reduced(0.5f), 15, 1);
+        drawLinkIcon(g, juce::Rectangle<float>(16, 16).withCentre({ pill.getX() + 20, pill.getCentreY() }), acc);
+        g.setColour(acc); g.setFont(semi(13.5f));
+        g.drawText(utf8("Acordes novos do Chord Code, aperte GERAR"), pill.withTrimmedLeft(36), juce::Justification::centredLeft);
+    } else {
+        info = juce::String((int) pat.melody.size()) + utf8(" NOTAS  ·  ") + juce::String(pat.bars()) + utf8(" COMPASSOS  ·  ")
+             + (pat.linked.empty() ? AMUI::displayCase(utf8(mc::styleName(pat.style))).toUpperCase() + utf8("  ·  ") + noteNames[pat.key] + " "
+                                       + utf8(ccp::scaleName(pat.scale)).toUpperCase()
+                                   : utf8("ACORDES DO CHORD CODE"));
+        overline(g, info, { 152, 108, 580, 24 }, quiet, 11.5f);
+    }
 
-    auto box = [&](juce::Rectangle<int> r, const juce::String& t, const juce::String& value) {
-        g.setColour(panel);
-        g.fillRoundedRectangle(r.toFloat(), AMUI::Size::radiusPanel);
-        g.setColour(line);
-        g.drawRoundedRectangle(r.toFloat().reduced(0.5f), AMUI::Size::radiusPanel, 1);
-        caption(t, (float) r.getX() + 12, (float) r.getY() + 12);
-        if (value.isNotEmpty()) {
-            g.setColour(fg);
-            g.setFont(semi(13.0f));
-            g.drawText(value, juce::Rectangle<int>(r.getRight() - 52, r.getY() + 30, 40, 24).toFloat(), juce::Justification::centredRight);
-        }
-    };
-    const int gap = 12, w4 = (width - 2 * L::pad - 3 * gap) / 4, w5 = (width - 2 * L::pad - 4 * gap) / 5;
-    const char* titles[] { "FUN\xc3\x87\xc3\x83O", "LEVADA", "DENSIDADE", "REGISTRO", "COMPASSOS" };
-    for (int i = 0; i < 5; ++i) box({ L::pad + i * (w5 + gap), L::ctlY, w5, L::ctlH }, utf8(titles[i]), {});
-    box({ L::pad, L::ctl2Y, w4, L::ctl2H }, "BPM", juce::String(proc.bpm));
-    box({ L::pad + (w4 + gap), L::ctl2Y, w4, L::ctl2H }, "MELODIA", juce::String((int) std::round(proc.melodyLevel * 100)));
-    box({ L::pad + 2 * (w4 + gap), L::ctl2Y, w4, L::ctl2H }, "ACORDES", juce::String((int) std::round(proc.chordLevel * 100)));
-    box({ L::pad + 3 * (w4 + gap), L::ctl2Y, w4, L::ctl2H }, "GRAVE", juce::String((int) std::round(proc.bassLevel * 100)));
+    // transport text
+    const int ty = editorPanel.getBottom() - 74;
+    const double pos = juce::jmax(0.0, proc.playheadTicks()) / mc::ppq;
+    const int bar = (int) (pos / 4.0) + 1, beat = (int) std::fmod(pos, 4.0) + 1, sixteenth = (int) (std::fmod(pos, 1.0) * 4.0) + 1;
+    overline(g, utf8("POSIÇÃO"), { 222, (float) ty + 14, 100, 14 }, quiet, 11.0f);
+    g.setColour(fg); g.setFont(semi(22.0f));
+    g.drawText(juce::String(bar) + "." + juce::String(beat) + "." + juce::String(sixteenth), juce::Rectangle<float>(222, (float) ty + 28, 100, 30), juce::Justification::centredLeft);
+    overline(g, utf8("DURAÇÃO"), { 916, (float) ty + 14, 100, 14 }, quiet, 11.0f, juce::Justification::centredRight);
+    g.setColour(fg); g.setFont(semi(22.0f));
+    g.drawText(juce::String(pat.bars()) + " comp.", juce::Rectangle<float>(896, (float) ty + 28, 120, 30), juce::Justification::centredRight);
+
+    // inspector
+    const float ix = (float) inspectorPanel.getX() + 20, iw = (float) inspectorPanel.getWidth() - 40;
+    const auto [p0, p1] = proc.phraseRange(phrase);
+    const int b0 = p0 / mc::barTicks + 1, b1 = (p1 - 1) / mc::barTicks + 1;
+    overline(g, utf8("FRASE ") + juce::String(phrase + 1) + " DE " + juce::String(proc.phraseCount()) + utf8("  ·  ")
+                + (b0 == b1 ? utf8("COMPASSO ") + juce::String(b0) : utf8("COMPASSOS ") + juce::String(b0) + utf8("–") + juce::String(b1)),
+             { ix, 102, iw, 16 }, quiet, 11.5f);
+    g.setColour(fg); g.setFont(font(38.0f, true));
+    g.drawText(utf8(roleLabels[juce::jlimit(0, 3, proc.phrase(phrase).role)]), juce::Rectangle<float>(ix, 120, iw - 90, 46), juce::Justification::centredLeft);
+    overline(g, "ROTA DA FRASE", { ix, 176, 200, 16 }, quiet, 11.5f);
+    overline(g, "ARRASTE OS PONTOS", { ix, 176, iw, 16 }, acc, 10.5f, juce::Justification::centredRight);
+    overline(g, "PAPEL DA FRASE", { ix, 350, 200, 16 }, quiet, 11.5f);
+    overline(g, "TERMINA EM", { ix, 418, 200, 16 }, quiet, 11.5f);
+    overline(g, "OITAVA", { ix + 212, 418, 100, 16 }, quiet, 11.5f);
+    overline(g, "TROCAR POR", { ix, 486, 200, 16 }, quiet, 11.5f);
+    g.setColour(juce::Colour(0xff1c2029));
+    g.fillRect(ix, 628.0f, iw, 1.0f);
+    g.fillRect(ix + 156, 640.0f, 1.0f, 46.0f);
 }

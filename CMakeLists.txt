@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # set(... CACHE) is ignored, so Xcode targeted the runner's own macOS (26.x) and the
 # plugin refused to load on Sonoma/Ventura.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum supported macOS version")
-project(MelodyCode VERSION 1.0.0 LANGUAGES C CXX)
+project(MelodyCode VERSION 2.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -54,12 +54,18 @@ if(TARGET juce::juce_audio_utils)
   Source/PluginEditor.cpp Source/PluginEditor.h
   Source/Synth.cpp Source/Synth.h Source/Tone.cpp Source/Tone.h
   Source/Sets.cpp Source/Sets.h Source/License.cpp Source/License.h Source/UpdateChecker.cpp Source/UpdateChecker.h
+  Source/MelodyUi.cpp Source/MelodyUi.h Source/LoopView.cpp Source/LoopView.h Source/FxPage.cpp Source/FxPage.h
   Source/EmbeddedFonts.cpp Source/EmbeddedFonts.h Source/AMUI.cpp Source/AMUI.h Source/FxChain.cpp Source/FxChain.h Source/Link.cpp Source/Link.h)
  file(GLOB MC_PIANO CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Piano/*.ogg")
 juce_add_binary_data(melodycode_piano SOURCES ${MC_PIANO})
 set_target_properties(melodycode_piano PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_link_libraries(MelodyCode PRIVATE melodycode_piano melodycode_core juce::juce_dsp juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics
+juce_add_binary_data(melodycode_manual HEADER_NAME MelodyCodeManual.h NAMESPACE MelodyCodeManual SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Manual/Melody Code Manual.pdf")
+set_target_properties(melodycode_manual PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(MelodyCode PRIVATE melodycode_piano melodycode_manual melodycode_core juce::juce_dsp juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_basics
   PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+ if(MSVC)
+  target_compile_options(MelodyCode PUBLIC /utf-8)   # UTF-8 string literals (Portuguese text)
+ endif()
  target_compile_definitions(MelodyCode PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_DIRECT2D=0 JUCE_VST3_CAN_REPLACE_VST2=0
   JUCE_DISPLAY_SPLASH_SCREEN=0)
  if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT MSVC))

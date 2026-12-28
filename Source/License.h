@@ -32,6 +32,9 @@ public:
     // Default window size (1.0 = 100%), saved in the same per-computer settings file.
     float getWindowScale() const;
     void setWindowScale(float);
+    // Small per-computer flags (first-open welcome, ...).
+    double getPreference(const juce::String& key, double fallback) const;
+    void setPreference(const juce::String& key, double value);
 
     static juce::String normaliseEmail(const juce::String&);
     static bool isValidEmail(const juce::String&);

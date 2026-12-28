@@ -172,3 +172,14 @@ void LicenseManager::setWindowScale(float scale) {
     file->setValue("windowScale", (double) scale);
     file->saveIfNeeded();
 }
+
+double LicenseManager::getPreference(const juce::String& key, double fallback) const {
+    const juce::ScopedLock sl(lock);
+    return file->getDoubleValue(key, fallback);
+}
+
+void LicenseManager::setPreference(const juce::String& key, double value) {
+    const juce::ScopedLock sl(lock);
+    file->setValue(key, value);
+    file->saveIfNeeded();
+}
