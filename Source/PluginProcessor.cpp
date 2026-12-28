@@ -512,7 +512,7 @@ void MelodyCodeProcessor::phraseSimpler(int i) {
     for (int k : phraseNotes(i)) notes.push_back(shown.melody[(size_t) k]);
     if (notes.size() <= 2) return;
     // drop the weakest notes (off the eighth grid, short) until about a third is gone; the note before holds longer
-    const size_t target = juce::jmax<size_t>(2, notes.size() * 2 / 3);
+    const size_t target = std::max<size_t>(2, notes.size() * 2 / 3);
     while (notes.size() > target) {
         int worst = -1, worstScore = 1 << 30;
         for (int k = 1; k + 1 < (int) notes.size(); ++k) {
