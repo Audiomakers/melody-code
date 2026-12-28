@@ -36,6 +36,8 @@ static_assert(Synth::presetCount == 25, "keep in step with the table in Tone.cpp
 void Synth::prepare(double rate) {
     sr = rate;
     sets.prepare(rate);
+    for (auto& ch : chains) ch.prepare(rate, maxBlock);
+    layerBuf.assign((size_t) (6 * maxBlock), 0.0f);
     random.setSeed(0x4d43);   // repeatable renders
     const int ksSize = (int) (sr / 25.0) + 4;
     for (auto& v : voices) { v.ks.assign((size_t) ksSize, 0.0f); v.active = false; }
@@ -506,35 +508,78 @@ void Synth::render(float* left, float* right, int n) {
     const auto& P = tone::get(preset);
     glide(cutNow, kit >= 0 ? 25.0f : P.polish.lowCut); glide(widthNow, P.polish.width);   // sets carry their own sub and 808: no low cut
     sinceMelody += n;
-    const float hpA = onePole(cutNow, sr);
     glide(fx.lowpass, fxTarget.lowpass); glide(fx.highpass, fxTarget.highpass); glide(fx.chorus, fxTarget.chorus);
     glide(fx.drive, fxTarget.drive); glide(fx.tape, fxTarget.tape); glide(fx.octaveUp, fxTarget.octaveUp);
     glide(fx.delayMix, fxTarget.delayMix); glide(fx.delayFeedback, fxTarget.delayFeedback); fx.delayBeats = fxTarget.delayBeats;
     glide(fx.reverbMix, fxTarget.reverbMix); glide(fx.reverbTime, fxTarget.reverbTime); glide(fx.reverbDamp, fxTarget.reverbDamp);
     glide(fx.preDelayMs, fxTarget.preDelayMs);
 
-    const float rel = std::exp(-1.0f / (0.12f * (float) sr));
+    for (int done = 0; done < n;) {
+        const int m = juce::jmin(maxBlock, n - done);
+        renderBlock(left + done, right + done, m);
+        done += m;
+    }
+}
+
+static bool anyOn(const FxSettings& s) {
+    return s.filterOn > 0.5f || s.satOn > 0.5f || s.compOn > 0.5f || s.stereoOn > 0.5f || s.delayOn > 0.5f || s.reverbOn > 0.5f;
+}
+
+void Synth::renderBlock(float* left, float* right, int n) {
+    // 1. every layer on its own (melody 0, bass 1, chords 2)
+    float* L[3] { &layerBuf[0], &layerBuf[(size_t) (2 * maxBlock)], &layerBuf[(size_t) (4 * maxBlock)] };
+    float* R[3] { L[0] + maxBlock, L[1] + maxBlock, L[2] + maxBlock };
+    for (int k = 0; k < 3; ++k) { std::fill(L[k], L[k] + n, 0.0f); std::fill(R[k], R[k] + n, 0.0f); }
     for (int i = 0; i < n; ++i) {
         advance(wowPhase, 0.5 / sr); advance(flutterPhase, 5.5 / sr);
         const double ratio = fx.tape > 0.001f ? cents(fx.tape * (9.0 * std::sin(twoPi * wowPhase) + 2.5 * std::sin(twoPi * flutterPhase))) : 1.0;
-        float l = 0.0f, r = 0.0f, dryL = 0.0f, dryR = 0.0f;
+        float l = 0.0f, r = 0.0f;
         for (auto& v : voices) if (v.active) renderVoice(v, l, r, ratio);
-        if (kit >= 0) sets.render(l, r, dryL, dryR);   // a set's bass stays out of the effects: dry and centred
-        // preset polish: 12 dB/oct low cut (keeps the low end clean), then stereo width
-        float x[2] { l, r };
+        float sl[3] {}, sr3[3] {};
+        if (kit >= 0) sets.render(sl, sr3);
+        L[0][i] = l + sl[0]; R[0][i] = r + sr3[0];
+        L[1][i] = sl[1]; R[1][i] = sr3[1];
+        L[2][i] = sl[2]; R[2][i] = sr3[2];
+    }
+    // 2. the FX page's chain of each layer
+    const double bpm = 60.0 / beatSeconds;
+    for (int k = 0; k < 3; ++k)
+        if (anyOn(chainSettings[(size_t) k])) {
+            float* ch[2] { L[k], R[k] };
+            juce::AudioBuffer<float> b(ch, 2, n);
+            chains[(size_t) k].process(b, 0, n, chainSettings[(size_t) k], bpm);
+        }
+    // 3. melody + chords through the preset polish and the Vibe; the bass stays dry and centred
+    const float hpA = onePole(cutNow, sr);
+    for (int i = 0; i < n; ++i) {
+        float x[2] { L[0][i] + L[2][i], R[0][i] + R[2][i] };
         for (int c = 0; c < 2; ++c) {
             hpState[c] += hpA * (x[c] - hpState[c]); x[c] -= hpState[c];
             hp2State[c] += hpA * (x[c] - hp2State[c]); x[c] -= hp2State[c];
         }
         const float mid = 0.5f * (x[0] + x[1]), side = 0.5f * (x[0] - x[1]) * widthNow;
-        l = mid + side; r = mid - side;
+        float l = mid + side, r = mid - side;
         processFx(l, r);
-        l += dryL; r += dryR;
-        // peak limiter: instant attack, smooth release, ceiling -1 dBFS
+        left[i] = l + L[1][i]; right[i] = r + R[1][i];
+    }
+    // 4. the whole mix: FX page (TUDO), MASTER, peak limiter (instant attack, smooth release, ceiling -1 dBFS)
+    if (anyOn(chainSettings[3])) {
+        float* ch[2] { left, right };
+        juce::AudioBuffer<float> b(ch, 2, n);
+        chains[3].process(b, 0, n, chainSettings[3], bpm);
+    }
+    const float rel = std::exp(-1.0f / (0.12f * (float) sr));
+    const float mk = 1.0f - std::exp(-1.0f / (0.03f * (float) sr));
+    float pk[2] {};
+    for (int i = 0; i < n; ++i) {
+        masterNow += (masterTarget - masterNow) * mk;
+        float l = left[i] * masterNow, r = right[i] * masterNow;
         const float peak = std::max(std::abs(l), std::abs(r));
         limiterEnv = peak > limiterEnv ? peak : limiterEnv * rel + peak * (1.0f - rel);
         const float gain = limiterEnv > 0.89f ? 0.89f / limiterEnv : 1.0f;
         left[i] = l * gain;
         right[i] = r * gain;
+        pk[0] = std::max(pk[0], std::abs(left[i])); pk[1] = std::max(pk[1], std::abs(right[i]));
     }
+    for (int c = 0; c < 2; ++c) peaks[(size_t) c] = std::max(pk[c], peaks[(size_t) c].load() * 0.92f);
 }

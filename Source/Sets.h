@@ -16,7 +16,7 @@ public:
         bool rootChords { false };      // stabs that already sound like a chord: play only each chord's root
         int vibe { -1 };                // effect the set switches to when picked (-1 = keep the user's)
     };
-    static constexpr int kitCount = 14;
+    static constexpr int kitCount = 16;
     static const Kit& kit(int);
     static void audition(int layer, const char* patchName, float gainDb = 0.0f);   // tests only: play this patch on a layer (nullptr = the set's)
 
@@ -29,8 +29,8 @@ public:
     // layer: 0 melody, 1 bass, 2 chords
     void noteOn(int pitch, int velocity, int lengthSamples, int layer);
     void allNotesOff();
-    // adds one sample: melody and chords to l/r (they go through the Vibe's effects), the bass to the dry pair
-    void render(float& l, float& r, float& dryL, float& dryR);
+    // adds one sample of each layer (0 melody, 1 bass, 2 chords) to layerL / layerR
+    void render(float* layerL, float* layerR);
     int activeVoices() const;
 
     struct Patch;
@@ -51,6 +51,9 @@ private:
         uint32_t rng { 0x9e3779b9 };
         std::vector<float> ks; int ksPos {}; double ksDelay {}; float ksLoss {}, ksLast {};
         int zone { -1 }; double spos {}, sinc {};   // piano sample being played
+        float holdPh {}, holdL {}, holdR {};          // chip: sample and hold
+        int arpSlot {}, arpCount { 1 }; int64_t arpT0 {}; float arpGate { 1.0f };   // chip: chord arpeggio
+        float talk[2][3][2] {}, tg[3] {};            // talk box formants
     };
     void start(Voice&, const Patch&, int pitch, float vel, int length, int layer, const Voice* legatoFrom);
     void renderVoice(Voice&, float& l, float& r);
@@ -60,4 +63,5 @@ private:
     float bassLevel { 0.8f }, melodyLevel { 0.8f }, chordLevel { 0.8f };
     std::array<int, 3> centers {};
     int panFlip {};
+    int64_t clock {};   // samples rendered (arpeggio timing)
 };

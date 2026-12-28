@@ -3,12 +3,13 @@
 #include <BinaryData.h>
 #include <cmath>
 #include <cstring>
+#include <algorithm>
 
 namespace {
 constexpr double twoPi = 6.283185307179586;
 constexpr float pi = 3.14159265f;
 
-enum class Osc { none, sine, tri, saw, square, supersaw, fm, additive, pluck, piano };
+enum class Osc { none, sine, tri, saw, square, supersaw, fm, additive, pluck, piano, pulse };
 enum class Filter { none, lp12, lp24, bp, hp };
 struct Partial { float ratio, level, decay; };   // decay: seconds to -60 dB, 0 = holds
 
@@ -75,6 +76,15 @@ struct Sets::Patch {
     float tremolo = 0.0f, tremRate = 4.5f;
     float width = 0.3f;
     float level = 1.0f;
+    // chip sounds (same as Chord Code): pulse = square with its own duty (0.5 square, 0.25 and 0.125 the thin
+    // NES / Game Boy waves); bits quantizes the voice (4 = 16 steps); holdHz holds each sample (an old console's
+    // low rate); arpRate cycles the notes of a chord one at a time (steps per second)
+    float duty = 0.5f;
+    int bits = 0; float holdHz = 0.0f;
+    float arpRate = 0.0f;
+    // talk box: the voice goes through three vowel formants (a mouth), talk = how much, talkRate = how fast the
+    // mouth moves (vowels per second, 0 = one "uó" per note), talkVowel = where it opens (0 u .. 1 a .. 2 o)
+    float talk = 0.0f, talkRate = 0.0f, talkOpen = 1.0f;
 };
 
 namespace {
@@ -189,6 +199,12 @@ const P patches[] {
     { .name = "lofi_sub", .center = 36, .lo = 26, .hi = 48, .osc1 = Osc::sine, .osc2 = Osc::tri, .semi2 = 12.0f, .level2 = 0.2f, .filter = Filter::lp12, .cutoff = 400.0f, .velCut = 0.0f, .attack = 0.005f, .decay = 0.9f, .sustain = 0.6f, .release = 0.08f, .drive = 0.6f, .mono = true, .width = 0.0f, .level = 0.9f },
     { .name = "trance_bass", .center = 36, .lo = 28, .hi = 48, .osc1 = Osc::saw, .sub = 0.5f, .filter = Filter::lp24, .cutoff = 350.0f, .res = 0.25f, .fEnv = 2.5f, .fDecay = 0.07f, .keyTrack = 0.5f, .attack = 0.001f, .decay = 0.15f, .sustain = 0.05f, .release = 0.04f, .drive = 0.25f, .mono = true, .width = 0.0f, .level = 1.0f },
     { .name = "donk", .center = 40, .lo = 30, .hi = 52, .osc1 = Osc::fm, .r1 = 1.5f, .i1 = 3.0f, .iDecay = 0.08f, .iSus = 0.0f, .attack = 0.001f, .decay = 0.25f, .sustain = 0.0f, .release = 0.04f, .pitchEnv = 7.0f, .pitchDecay = 0.015f, .mono = true, .width = 0.0f, .level = 1.0f },
+    // chiptune (CHIPTUNE)
+    { .name = "chip_lead", .center = 76, .lo = 62, .hi = 92, .osc1 = Osc::pulse, .attack = 0.001f, .decay = 0.6f, .sustain = 0.7f, .release = 0.05f, .vibrato = 18.0f, .vibRate = 6.0f, .vibDelay = 0.22f, .width = 0.0f, .level = 0.45f, .duty = 0.25f, .bits = 5 },
+    { .name = "chip_chords", .center = 64, .lo = 50, .hi = 80, .osc1 = Osc::pulse, .attack = 0.001f, .decay = 1.0f, .sustain = 0.8f, .release = 0.04f, .width = 0.0f, .level = 0.4f, .duty = 0.125f, .bits = 4, .arpRate = 22.0f },
+    { .name = "chip_bass", .center = 36, .lo = 28, .hi = 50, .osc1 = Osc::tri, .attack = 0.001f, .decay = 1.0f, .sustain = 1.0f, .release = 0.03f, .mono = true, .width = 0.0f, .level = 1.0f, .bits = 4 },
+    // talk box (TALKBOX): a saw through a moving mouth, with glide
+    { .name = "talkbox", .center = 67, .lo = 55, .hi = 82, .osc1 = Osc::saw, .unison = 3, .detune = 8.0f, .sub = 0.15f, .filter = Filter::lp12, .cutoff = 3800.0f, .keyTrack = 0.3f, .velCut = 0.2f, .attack = 0.01f, .decay = 1.0f, .sustain = 1.0f, .release = 0.12f, .glideMs = 45.0f, .mono = true, .vibrato = 12.0f, .vibRate = 5.2f, .vibDelay = 0.3f, .width = 0.2f, .level = 0.9f, .talk = 1.0f, .talkOpen = 1.0f },
 };
 constexpr int patchCount = (int) (sizeof(patches) / sizeof(patches[0]));
 
@@ -214,6 +230,8 @@ const Sets::Kit kits[Sets::kitCount] {
     { "8-BIT", "Arpejo 8-bit na melodia, saw stab nos acordes, baixo future bass", "chip_arp", "saw_stab", "fb_bass", false, false, -1 },
     { "VELUDO", "Flauta suave na melodia, pad quente nos acordes, sub redondo", "flute_soft", "warm_pad", "sub_round", false, false, -1 },
     { "SYNTHWAVE", "Assobio na melodia, pad Juno nos acordes, baixo synth anos 80", "whistle", "juno_pad", "synth80_bass", false, false, -1 },
+    { "CHIPTUNE", "Pulse de videogame na melodia, acordes em arpejo 8-bit, baixo triangular de console", "chip_lead", "chip_chords", "chip_bass", false, false, 0 },
+    { "TALKBOX", "Talk box na melodia (a voz do synth), Rhodes nos acordes, baixo Moog", "talkbox", "rhodes", "moog_bass", false, false, -1 },
 };
 
 // per set and layer (melody, bass, chords): dB, measured so every set exports at a similar loudness with
@@ -233,6 +251,8 @@ const float kitGainsDb[Sets::kitCount][3] {
     { 8.4f, 9.4f, 16.7f },
     { 2.1f, 2.0f, 0.6f },
     { 1.4f, 11.9f, -1.4f },
+    { 7.5f, 4.0f, 7.0f },
+    { 9.5f, 6.6f, 0.9f },
 };
 
 const P* auditionPatch[3] {}; float auditionDb[3] {};   // test-only: forces a patch on a layer
@@ -262,8 +282,14 @@ void advance(double& ph, double inc) { ph += inc; ph -= std::floor(ph); }
 float coef(float seconds, double sr) { return std::exp(-6.9f / (juce::jmax(0.0005f, seconds) * (float) sr)); }   // -60 dB in `seconds`
 float white(uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (int32_t) s * (1.0f / 2147483648.0f); }
 
-float basic(Osc o, double ph, double dt) {
+float pulse(double ph, double dt, float duty) {
+    double ph2 = ph + 1.0 - duty; if (ph2 >= 1.0) ph2 -= 1.0;
+    return (ph < duty ? 1.0f : -1.0f) + blep(ph, dt) - blep(ph2, dt) - (2.0f * duty - 1.0f);   // no DC
+}
+
+float basic(Osc o, double ph, double dt, float duty = 0.5f) {
     switch (o) {
+        case Osc::pulse: return pulse(ph, dt, duty);
         case Osc::sine: return (float) std::sin(twoPi * ph);
         case Osc::tri: return tri(ph);
         case Osc::saw: case Osc::supersaw: return saw(ph, dt);
@@ -350,6 +376,20 @@ void Sets::start(Voice& v, const Patch& p, int pitch, float vel, int length, int
     if (layer == 2) { panFlip ^= 1; pan = panFlip ? 0.2f : -0.2f; }
     v.panL = std::sqrt(0.5f * (1.0f - pan)); v.panR = std::sqrt(0.5f * (1.0f + pan));
 
+    v.holdPh = 1.0f; v.holdL = v.holdR = 0.0f;
+    for (auto& side : v.talk) for (auto& band : side) band[0] = band[1] = 0.0f;
+    v.arpSlot = 0; v.arpCount = 1; v.arpT0 = clock; v.arpGate = 1.0f;
+    if (p.arpRate > 0.0f) {   // the notes of one chord (started together) share one arpeggio, lowest note first
+        Voice* group[16] {}; int n = 0;
+        for (auto& o : voices)
+            if (&o != &v && o.active && !o.releasing && o.p == &p && o.layer == layer && clock - o.arpT0 < (int64_t) (0.08 * sr) && n < 15) group[n++] = &o;
+        if (n > 0) {
+            group[n++] = &v;
+            std::sort(group, group + n, [](const Voice* a, const Voice* b) { return a->pitch < b->pitch; });
+            const int64_t t0 = std::min_element(group, group + n, [](const Voice* a, const Voice* b) { return a->arpT0 < b->arpT0; })[0]->arpT0;
+            for (int i = 0; i < n; ++i) { group[i]->arpSlot = i; group[i]->arpCount = n; group[i]->arpT0 = t0; }
+        }
+    }
     v.zone = -1;
     if (p.osc1 == Osc::piano) {   // nearest recorded note in the velocity layer
         const int wanted = vel > 0.63f ? 1 : 0;
@@ -455,7 +495,7 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
             for (int i = 0; i < n; ++i) {
                 const float pos = n > 1 ? 2.0f * (float) i / (float) (n - 1) - 1.0f : 0.0f;   // -1 .. 1
                 const double inc = dt * std::pow(2.0, p.detune * pos / 1200.0);
-                const float s = basic(p.osc1, v.ph[0][i], inc);
+                const float s = basic(p.osc1, v.ph[0][i], inc, p.duty);
                 advance(v.ph[0][i], inc);
                 const float pr = 0.5f + 0.5f * pos * p.width;
                 sl += s * (1.0f - pr); sr2 += s * pr;
@@ -468,7 +508,7 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
     if (p.osc2 != Osc::none) {
         const double inc = dt * std::pow(2.0, (p.semi2 * 100.0 + p.detune2) / 1200.0);
         if (inc < 0.45) {
-            const float s = basic(p.osc2, v.ph[1][0], inc) * p.level2;
+            const float s = basic(p.osc2, v.ph[1][0], inc, p.osc2 == Osc::pulse ? juce::jmax(0.0625f, p.duty * 0.5f) : 0.5f) * p.level2;
             advance(v.ph[1][0], inc);
             l += s; r += s;
         }
@@ -511,14 +551,61 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
         const float lfo = (float) std::sin(twoPi * p.tremRate * t);
         l *= 1.0f - p.tremolo * (0.5f + 0.5f * lfo); r *= 1.0f - p.tremolo * (0.5f - 0.5f * lfo);
     }
+    if (p.talk > 0.0f) {   // talk box: three band-pass formants that move between vowels, like a mouth
+        if ((v.age & 15) == 1) {
+            // vowel position: opens from "u" to the open vowel over the attack, then (talkRate > 0) keeps talking
+            float pos = juce::jmin(1.0f, t / 0.09f) * p.talkOpen;
+            if (p.talkRate > 0.0f) pos = p.talkOpen * (0.55f + 0.45f * (float) std::sin(twoPi * p.talkRate * t - 1.2));
+            else if (t > 0.25f) pos = p.talkOpen + juce::jmin(1.0f, (t - 0.25f) / 0.5f) * (2.0f - p.talkOpen) * 0.6f;   // "uá-ó"
+            static constexpr float f[3][3] { { 325, 700, 2530 }, { 800, 1150, 2900 }, { 450, 800, 2830 } };   // u, a, o
+            const int i0 = juce::jlimit(0, 1, (int) pos);
+            const float fr = juce::jlimit(0.0f, 1.0f, pos - (float) i0);
+            for (int b = 0; b < 3; ++b) {
+                const float hzF = f[i0][b] + (f[i0 + 1][b] - f[i0][b]) * fr;
+                v.tg[b] = std::tan(pi * juce::jmin(hzF, (float) sr * 0.45f) / (float) sr);
+            }
+        }
+        static constexpr float gains[3] { 1.0f, 0.55f, 0.22f }, kq[3] { 0.16f, 0.12f, 0.1f };
+        auto mouth = [&](float x, int side) {
+            float y = 0.0f;
+            for (int b = 0; b < 3; ++b) {
+                auto& st = v.talk[side][b];
+                const float g = v.tg[b], k = kq[b];
+                const float hp = (x - (k + g) * st[0] - st[1]) / (1.0f + g * (g + k));
+                const float bp = g * hp + st[0];
+                const float lp = g * bp + st[1];
+                st[0] = g * hp + bp; st[1] = g * bp + lp;
+                y += bp * gains[b] * k * 1.6f;
+            }
+            return y;
+        };
+        const float ml = mouth(l, 0), mr = mouth(r, 1);
+        l += (ml - l) * p.talk; r += (mr - r) * p.talk;
+    }
+    if (p.holdHz > 0.0f) {   // sample and hold at the console's rate
+        v.holdPh += p.holdHz / (float) sr;
+        if (v.holdPh >= 1.0f) { v.holdPh -= 1.0f; v.holdL = l; v.holdR = r; }
+        l = v.holdL; r = v.holdR;
+    }
+    if (p.bits > 0) {
+        const float q = (float) (1 << (p.bits - 1));
+        l = std::round(l * q) / q; r = std::round(r * q) / q;
+    }
+    if (p.arpRate > 0.0f && v.arpCount > 1) {   // only this voice's step of the arpeggio sounds
+        const auto stepNow = (int64_t) ((double) (clock - v.arpT0) * p.arpRate / sr);
+        const float on = (int) (stepNow % v.arpCount) == v.arpSlot ? 1.0f : 0.0f;
+        v.arpGate += (on - v.arpGate) * 0.35f;
+        l *= v.arpGate; r *= v.arpGate;
+    }
     const float a = v.env * v.gain;
     outL += l * a * v.panL; outR += r * a * v.panR;
 }
 
-void Sets::render(float& l, float& r, float& dryL, float& dryR) {
+void Sets::render(float* layerL, float* layerR) {
+    ++clock;
     for (auto& v : voices) {
         if (!v.active) continue;
-        if (v.layer == 1) renderVoice(v, dryL, dryR);
-        else renderVoice(v, l, r);
+        const int layer = juce::jlimit(0, 2, v.layer);
+        renderVoice(v, layerL[layer], layerR[layer]);
     }
 }

@@ -105,7 +105,21 @@ Context makeContext(const Pattern& p, const std::vector<Note>* lead) {
     c.feel = p.settings.feel;
     c.hook = c.role == Role::hook;
     c.counter = c.role == Role::counter;
-    const double dens = c.density == Density::low ? 0.55 : c.density == Density::high ? 1.6 : 1.0;
+    double dens = c.density == Density::low ? 0.55 : c.density == Density::high ? 1.6 : 1.0;
+    if (const int l = p.settings.densityLevel; l >= 0 && l <= 4) {
+        static constexpr double levels[5] { 0.4, 0.65, 1.0, 1.3, 1.65 };
+        dens = levels[l];
+        c.density = l <= 1 ? Density::low : l == 2 ? Density::mid : Density::high;
+    }
+    if (const int l = p.settings.leapLevel; l >= 0 && l <= 4) {
+        static constexpr double bias[5] { -1.1, -0.5, 0.0, 0.55, 1.2 };
+        c.vibe.leapBias += bias[l];
+    }
+    if (const int l = p.settings.repeatLevel; l >= 0 && l <= 4) {
+        static constexpr double more[5] { -0.45, -0.2, 0.0, 0.3, 0.6 };
+        c.style.literal = std::clamp(c.style.literal + more[l], 0.0, 1.0);
+        if (l == 4) c.hook = true;   // MANTRA: one figure, again and again
+    }
     c.notesPerBar = c.style.notesPerBar * dens * c.vibe.density * (c.counter ? 0.7 : 1.0) * (c.hook ? 0.9 : 1.0);
     c.lead = lead;
     return c;
@@ -574,6 +588,10 @@ EvalWeights& evalWeights() { static EvalWeights w; return w; }
 
 Register registerFor(const Settings& s) {
     Register g = s.range == Range::low ? Register { 48, 67, 57 } : s.range == Range::high ? Register { 65, 88, 76 } : Register { 55, 79, 67 };
+    if (s.registerLevel >= 0 && s.registerLevel <= 4) {
+        static constexpr Register levels[5] { { 45, 64, 54 }, { 50, 72, 61 }, { 55, 79, 67 }, { 61, 84, 72 }, { 66, 90, 78 } };
+        g = levels[s.registerLevel];
+    }
     const int shift = vibeTaste(s.vibe).registerShift / 2 + (s.role == Role::counter ? -7 : 0);
     g.lo += shift; g.hi += shift; g.centre += shift;
     return g;

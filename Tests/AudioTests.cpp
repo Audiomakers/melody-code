@@ -235,8 +235,9 @@ int main() {
     // MC_DEMO_DIR=<folder>: one full-mix WAV per sound set, in a style that suits it, plus its three stems
     if (const char* dir = std::getenv("MC_DEMO_DIR")) {
         const mc::Style styles[] { mc::Style::pop, mc::Style::rnb, mc::Style::lofi, mc::Style::mpb, mc::Style::afrobeats, mc::Style::trap, mc::Style::drill,
-                                   mc::Style::house, mc::Style::deepHouse, mc::Style::melodicTechno, mc::Style::techHouse, mc::Style::futureBass, mc::Style::mpb, mc::Style::pop };
-        const int tempos[] { 92, 86, 80, 92, 105, 140, 142, 124, 122, 124, 126, 150, 80, 100 };
+                                   mc::Style::house, mc::Style::deepHouse, mc::Style::melodicTechno, mc::Style::techHouse, mc::Style::futureBass, mc::Style::mpb, mc::Style::pop,
+                                   mc::Style::pop, mc::Style::rnb };
+        const int tempos[] { 92, 86, 80, 92, 105, 140, 142, 124, 122, 124, 126, 150, 80, 100, 130, 94 };
         static_assert(std::size(styles) == Sets::kitCount && std::size(tempos) == Sets::kitCount);
         const char* stems[] { "melodia", "grave", "acordes" };
         for (int k = 0; k < Sets::kitCount; ++k) {

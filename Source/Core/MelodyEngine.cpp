@@ -413,6 +413,8 @@ Pattern Engine::newMelody(const Pattern& p, const Settings& s) {
     // same context (key, scale, chords, bass), a different musical idea from a new seed
     Pattern out = p;
     out.settings.role = s.role; out.settings.density = s.density; out.settings.range = s.range;
+    out.settings.densityLevel = s.densityLevel; out.settings.registerLevel = s.registerLevel; out.settings.leapLevel = s.leapLevel;
+    out.settings.repeatLevel = s.repeatLevel; out.settings.humanize = s.humanize;
     out.settings.feel = s.feel; out.settings.vibe = s.vibe;
     out.melody = melodyFor(out);
     if (s.feel != p.settings.feel) { out.bass = bassFor(out); out.chords = compFor(out); }
@@ -457,6 +459,23 @@ std::vector<uint8_t> midiBytes(const std::vector<Note>& notes, int bpm, int chan
     be32(out, 6); be16(out, 0); be16(out, 1); be16(out, ppq);
     out.insert(out.end(), { 'M', 'T', 'r', 'k' }); be32(out, (uint32_t) tr.size());
     out.insert(out.end(), tr.begin(), tr.end());
+    return out;
+}
+
+std::vector<Note> humanized(const std::vector<Note>& in, int level, uint32_t seed) {
+    if (level <= 0) return in;
+    static constexpr int timing[5] { 0, 8, 16, 26, 38 }, vel[5] { 0, 6, 12, 18, 26 };
+    const int l = std::clamp(level, 0, 4);
+    std::mt19937 r(seed ^ 0x48554d41u);
+    std::uniform_int_distribution<int> dt(-timing[l], timing[l]), dv(-vel[l], vel[l]);
+    std::vector<Note> out = in;
+    for (auto& n : out) {
+        const bool downbeat = n.start % ppq == 0;
+        const int shift = dt(r) / (downbeat ? 2 : 1) + (n.start % (ppq / 2) != 0 ? timing[l] / 3 : 0);   // off-beats sit a little late
+        n.start = std::max(0, n.start + shift);
+        n.length = std::max(step / 2, n.length - std::max(0, shift));
+        n.velocity = std::clamp(n.velocity + dv(r) + (downbeat ? vel[l] / 2 : 0), 20, 127);
+    }
     return out;
 }
 
