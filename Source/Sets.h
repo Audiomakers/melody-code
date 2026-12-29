@@ -16,7 +16,7 @@ public:
         bool rootChords { false };      // stabs that already sound like a chord: play only each chord's root
         int vibe { -1 };                // effect the set switches to when picked (-1 = keep the user's)
     };
-    static constexpr int kitCount = 16;
+    static constexpr int kitCount = 15;
     static const Kit& kit(int);
     static void audition(int layer, const char* patchName, float gainDb = 0.0f);   // tests only: play this patch on a layer (nullptr = the set's)
 

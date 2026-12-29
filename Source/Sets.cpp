@@ -199,12 +199,10 @@ const P patches[] {
     { .name = "lofi_sub", .center = 36, .lo = 26, .hi = 48, .osc1 = Osc::sine, .osc2 = Osc::tri, .semi2 = 12.0f, .level2 = 0.2f, .filter = Filter::lp12, .cutoff = 400.0f, .velCut = 0.0f, .attack = 0.005f, .decay = 0.9f, .sustain = 0.6f, .release = 0.08f, .drive = 0.6f, .mono = true, .width = 0.0f, .level = 0.9f },
     { .name = "trance_bass", .center = 36, .lo = 28, .hi = 48, .osc1 = Osc::saw, .sub = 0.5f, .filter = Filter::lp24, .cutoff = 350.0f, .res = 0.25f, .fEnv = 2.5f, .fDecay = 0.07f, .keyTrack = 0.5f, .attack = 0.001f, .decay = 0.15f, .sustain = 0.05f, .release = 0.04f, .drive = 0.25f, .mono = true, .width = 0.0f, .level = 1.0f },
     { .name = "donk", .center = 40, .lo = 30, .hi = 52, .osc1 = Osc::fm, .r1 = 1.5f, .i1 = 3.0f, .iDecay = 0.08f, .iSus = 0.0f, .attack = 0.001f, .decay = 0.25f, .sustain = 0.0f, .release = 0.04f, .pitchEnv = 7.0f, .pitchDecay = 0.015f, .mono = true, .width = 0.0f, .level = 1.0f },
-    // chiptune (CHIPTUNE)
-    { .name = "chip_lead", .center = 76, .lo = 62, .hi = 92, .osc1 = Osc::pulse, .attack = 0.001f, .decay = 0.6f, .sustain = 0.7f, .release = 0.05f, .vibrato = 18.0f, .vibRate = 6.0f, .vibDelay = 0.22f, .width = 0.0f, .level = 0.45f, .duty = 0.25f, .bits = 5 },
-    { .name = "chip_chords", .center = 64, .lo = 50, .hi = 80, .osc1 = Osc::pulse, .attack = 0.001f, .decay = 1.0f, .sustain = 0.8f, .release = 0.04f, .width = 0.0f, .level = 0.4f, .duty = 0.125f, .bits = 4, .arpRate = 22.0f },
-    { .name = "chip_bass", .center = 36, .lo = 28, .hi = 50, .osc1 = Osc::tri, .attack = 0.001f, .decay = 1.0f, .sustain = 1.0f, .release = 0.03f, .mono = true, .width = 0.0f, .level = 1.0f, .bits = 4 },
-    // talk box (TALKBOX): a saw through a moving mouth, with glide
-    { .name = "talkbox", .center = 67, .lo = 55, .hi = 82, .osc1 = Osc::saw, .unison = 3, .detune = 8.0f, .sub = 0.15f, .filter = Filter::lp12, .cutoff = 3800.0f, .keyTrack = 0.3f, .velCut = 0.2f, .attack = 0.01f, .decay = 1.0f, .sustain = 1.0f, .release = 0.12f, .glideMs = 45.0f, .mono = true, .vibrato = 12.0f, .vibRate = 5.2f, .vibDelay = 0.3f, .width = 0.2f, .level = 0.9f, .talk = 1.0f, .talkOpen = 1.0f },
+    // console (GAME BOY): 4-bit pulse and wave channels, sampled at the handheld's rate
+    { .name = "gb_lead", .center = 76, .lo = 62, .hi = 92, .osc1 = Osc::pulse, .filter = Filter::lp12, .cutoff = 7000.0f, .keyTrack = 0.0f, .velCut = 0.0f, .attack = 0.001f, .decay = 0.5f, .sustain = 0.75f, .release = 0.05f, .vibrato = 14.0f, .vibRate = 5.5f, .vibDelay = 0.25f, .width = 0.0f, .level = 0.45f, .duty = 0.5f, .bits = 4, .holdHz = 11025.0f },
+    { .name = "gameboy_chords", .center = 64, .lo = 36, .hi = 96, .osc1 = Osc::pulse, .filter = Filter::lp12, .cutoff = 7000.0f, .keyTrack = 0.0f, .velCut = 0.0f, .attack = 0.001f, .decay = 0.9f, .sustain = 0.25f, .release = 0.12f, .width = 0.0f, .level = 0.6f, .duty = 0.125f, .bits = 4, .holdHz = 11025.0f },
+    { .name = "gb_bass", .center = 36, .lo = 28, .hi = 50, .osc1 = Osc::tri, .attack = 0.001f, .decay = 1.0f, .sustain = 1.0f, .release = 0.03f, .mono = true, .width = 0.0f, .level = 1.0f, .bits = 4, .holdHz = 11025.0f },
 };
 constexpr int patchCount = (int) (sizeof(patches) / sizeof(patches[0]));
 
@@ -230,8 +228,7 @@ const Sets::Kit kits[Sets::kitCount] {
     { "8-BIT", "Arpejo 8-bit na melodia, saw stab nos acordes, baixo future bass", "chip_arp", "saw_stab", "fb_bass", false, false, -1 },
     { "VELUDO", "Flauta suave na melodia, pad quente nos acordes, sub redondo", "flute_soft", "warm_pad", "sub_round", false, false, -1 },
     { "SYNTHWAVE", "Assobio na melodia, pad Juno nos acordes, baixo synth anos 80", "whistle", "juno_pad", "synth80_bass", false, false, -1 },
-    { "CHIPTUNE", "Pulse de videogame na melodia, acordes em arpejo 8-bit, baixo triangular de console", "chip_lead", "chip_chords", "chip_bass", false, false, 0 },
-    { "TALKBOX", "Talk box na melodia (a voz do synth), Rhodes nos acordes, baixo Moog", "talkbox", "rhodes", "moog_bass", false, false, -1 },
+    { "GAME BOY", "Pulse de Game Boy na melodia, acordes 4-bit finos, baixo de onda do console", "gb_lead", "gameboy_chords", "gb_bass", false, false, 0 },
 };
 
 // per set and layer (melody, bass, chords): dB, measured so every set exports at a similar loudness with
@@ -252,7 +249,6 @@ const float kitGainsDb[Sets::kitCount][3] {
     { 2.1f, 2.0f, 0.6f },
     { 1.4f, 11.9f, -1.4f },
     { 7.5f, 4.0f, 7.0f },
-    { 9.5f, 6.6f, 0.9f },
 };
 
 const P* auditionPatch[3] {}; float auditionDb[3] {};   // test-only: forces a patch on a layer
