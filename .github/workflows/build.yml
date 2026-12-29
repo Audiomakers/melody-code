@@ -135,5 +135,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: melody-code-macos-${{ github.sha }}
-          path: melody-code-macos.zip
+          path: |
+            melody-code-macos.zip
+            Melody Code * Instalador Mac.pkg
           retention-days: 14
