@@ -1,9 +1,11 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
+#include <atomic>
 #include <vector>
 #include "Tone.h"
 #include "Sets.h"
+#include "FxChain.h"
 
 // Preview synth. One polyphonic instrument plays both the melody and the low "bass" notes, so the
 // bass is the same timbre an octave or two down. Each preset (Tone.h) picks a family voice and its
@@ -44,6 +46,12 @@ public:
     void noteOn(int pitch, int velocity, int lengthSamples, bool isBass, int layer = -1);
     void allNotesOff();             // short fade, no click
     void render(float* left, float* right, int numSamples);
+    // FX page (FxChain): one chain per layer (0 melody, 1 bass, 2 chords) before the Vibe, and one on the whole
+    // mix (index 3) after it. Every module off = the sound as before. masterDb: MASTER, before the limiter.
+    void setChains(const std::array<FxSettings, 4>& s, float masterDb) { chainSettings = s; masterTarget = juce::Decibels::decibelsToGain(masterDb, -60.0f); }
+    float peak(int channel) const { return peaks[(size_t) juce::jlimit(0, 1, channel)].load(); }
+    float gainReductionDb(int chain) const { return chains[(size_t) juce::jlimit(0, 3, chain)].gainReductionDb(); }
+    void resetChains() { for (auto& c : chains) c.reset(); }
     int activeVoices() const;
 
 private:
@@ -70,6 +78,13 @@ private:
     // effects
     void processFx(float& l, float& r);
     double sr { 44100.0 }, beatSeconds { 0.5 };
+    void renderBlock(float* left, float* right, int n);
+    std::array<FxChain, 4> chains;
+    std::array<FxSettings, 4> chainSettings {};
+    float masterTarget { 1.0f }, masterNow { 1.0f };
+    std::array<std::atomic<float>, 2> peaks {};
+    static constexpr int maxBlock = 2048;
+    std::vector<float> layerBuf;   // 3 layers x 2 sides x maxBlock
     int preset { keys };
     int kit { -1 };
     Sets sets;

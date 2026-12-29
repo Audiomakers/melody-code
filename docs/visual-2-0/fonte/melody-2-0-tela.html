@@ -1,0 +1,220 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050608;font-family:Inter,sans-serif;color:#eef1f6;-webkit-font-smoothing:antialiased}
+.app{width:1600px;height:1000px;background:radial-gradient(1100px 480px at 50% -12%,#0c1a1c 0%,#0b0d11 60%),#0b0d11;border-radius:18px;overflow:hidden;position:relative;
+ display:grid;grid-template-columns:1fr 360px;grid-template-rows:68px 1fr 220px 34px;gap:16px;padding:0 24px 18px}
+.lbl{font-size:10.5px;letter-spacing:.14em;font-weight:600;color:#6b7383;text-transform:uppercase}
+header{grid-column:1/3;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid #1a1e26;margin:0 -24px;padding:0 24px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.02em}
+.logo i{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#2ee6c5,#7c5cff);display:grid;place-items:center}
+.logo b{background:linear-gradient(90deg,#2ee6c5,#8f7bff);-webkit-background-clip:text;color:transparent}
+.ctx{display:flex;gap:8px}
+.chip{height:36px;width:138px;padding:0 14px;border-radius:10px;background:#12151b;border:1px solid #1f242e;display:flex;align-items:center;justify-content:space-between;font-size:13.5px;color:#e3e7ee;font-weight:500}
+.chip span{color:#6b7383;font-size:10px;letter-spacing:.12em;font-weight:600;display:block;margin-bottom:1px}
+.chip .c{display:flex;flex-direction:column}
+.chip.lk{border-color:#163a38;background:#0f1a1b}
+.right{display:flex;gap:8px;justify-content:flex-end}
+.stat{white-space:nowrap;display:flex;align-items:center;gap:8px;font-size:12px;color:#9aa3b2;height:36px;padding:0 14px;border-radius:10px;border:1px solid #1f242e;font-weight:500}
+.dot{width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+.panel{background:#0f1218;border:1px solid #1c2029;border-radius:16px;position:relative}
+.seg{display:flex;background:#0b0d12;border:1px solid #1f242e;border-radius:9px;padding:3px}
+.seg div{flex:1;text-align:center;font-size:11.5px;font-weight:600;letter-spacing:.04em;padding:7px 10px;border-radius:6px;color:#7d8594;white-space:nowrap}
+.seg .on{background:#20252f;color:#eef1f6}
+.edtop{position:absolute;left:20px;right:20px;top:16px;display:flex;align-items:center;gap:10px}
+.tab{font-size:11px;letter-spacing:.14em;font-weight:700;color:#6b7383;padding:6px 0}
+.tab.on{color:#eef1f6;box-shadow:inset 0 -2px 0 #2ee6c5}
+.sp{flex:1}
+.htab div{font-size:12px;letter-spacing:.08em;padding:8px 10px}
+#grid{position:absolute;left:20px;right:20px;top:60px;bottom:92px}
+.insp{padding:20px;display:flex;flex-direction:column}
+.alt{display:flex;justify-content:space-between;align-items:center;height:38px;padding:0 14px;border-radius:10px;background:#141820;border:1px solid #1f242e;font-size:13.5px;font-weight:600}
+.alt em{font-style:normal;font-size:11px;color:#6b7383;font-weight:500}
+.knobs{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,1fr);padding:14px 10px}
+.k{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;border-right:1px solid #191d25}
+.k:last-child{border-right:0}
+.k .v{font-size:13px;color:#5ff0d6;font-weight:600;margin-top:2px}
+.act{padding:18px;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:42px 1fr 48px;gap:10px}
+.btn{border-radius:11px;background:#151922;border:1px solid #232834;display:flex;align-items:center;justify-content:center;gap:9px;font-size:12px;font-weight:600;letter-spacing:.08em;color:#d6dbe4}
+.go{grid-column:span 2;background:linear-gradient(120deg,#2ee6c5,#7c5cff);border:0;color:#fff;font-size:15px;letter-spacing:.1em;box-shadow:0 10px 30px -10px #7c5cffaa}
+.drag{border:1.5px dashed #3a4050;background:transparent;color:#c9cfda}
+.foot{margin-top:auto;border-top:1px solid #1c2029;padding-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.trans{position:absolute;left:20px;right:20px;bottom:16px;height:60px;display:flex;align-items:center;gap:14px}
+.play{width:56px;height:56px;border-radius:50%;background:#eef1f6;display:grid;place-items:center;box-shadow:0 0 0 6px #ffffff10,0 8px 24px -6px #ffffff40;flex:none}
+.tb{width:40px;height:40px;border-radius:10px;border:1px solid #232834;background:#141820;display:grid;place-items:center;flex:none}
+.tb.on{border-color:#2ee6c5;background:#0c2422}
+.time{font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;letter-spacing:.02em;width:92px;flex:none}
+.time small{display:block;font-size:10px;color:#6b7383;letter-spacing:.12em;font-weight:600}
+.track{flex:1;height:40px;position:relative;border-radius:10px;background:#0b0d12;border:1px solid #1f242e;overflow:hidden}
+.ic{width:36px;height:36px;border-radius:10px;border:1px solid #1f242e;display:grid;place-items:center}
+.help{grid-column:1/3;display:flex;align-items:center;gap:10px;padding:0 14px;border-radius:10px;background:#0f1218;border:1px solid #1c2029;font-size:12.5px;color:#9aa3b2}
+.help i{width:18px;height:18px;border-radius:50%;background:#0c2422;color:#2ee6c5;font-style:normal;font-size:11px;font-weight:700;display:grid;place-items:center}
+.link{border-color:#1d5a52;background:#0c1d1c;color:#cfeee8}
+</style></head><body><div class="app">
+<header>
+ <div class="logo"><i><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></i>MELODY <b>CODE</b><div class="seg htab" style="margin-left:14px;width:170px"><div class="on">MELODIA</div><div>FX</div></div></div>
+ <div class="ctx">
+  <div class="chip lk"><div class="c"><span>TOM</span>C</div><svg width="11" height="12" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2.4"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+  <div class="chip lk"><div class="c"><span>ESCALA</span>Menor natural</div><svg width="11" height="12" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2.4"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></div>
+  <div class="chip"><div class="c"><span>ESTILO</span>R&amp;B</div><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#6b7383" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg></div>
+  <div class="chip"><div class="c"><span>CLIMA</span>Sonhador</div><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#6b7383" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg></div>
+ </div>
+ <div class="right">
+  <div class="ic"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 5v8M12 5v8M17 5v8"/></svg></div>
+  <div class="ic" style="margin-right:6px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></div>
+  <div class="stat link"><div class="dot"></div>LINK · CANAL 1</div>
+  <div class="stat"><div class="dot" style="background:#9aa3b2;box-shadow:none"></div>SYNC · 92 BPM</div>
+  <div class="stat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>MIDI OUT</div>
+  <div class="stat" style="width:36px;padding:0;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5" stroke-dasharray="3 2.6"/></svg></div>
+ </div>
+</header>
+<div class="panel">
+ <div class="edtop">
+  <div class="lbl" style="color:#c9cfda">Melodia</div>
+  <div class="lbl" style="margin-left:8px">17 notas · 4 compassos · acordes do Chord Code</div>
+  <div class="sp"></div>
+  <div class="seg" style="width:130px"><div>2</div><div class="on">4</div><div>8</div></div>
+  <div class="seg" style="width:300px"><div class="on">Melodia</div><div>Acordes</div><div>Grave</div><div>Tudo</div></div>
+ </div>
+ <div id="grid"></div>
+ <div style="position:absolute;left:20px;right:20px;bottom:88px;height:1px;background:#1c2029"></div>
+ <div class="trans">
+  <div class="play"><svg width="20" height="22" viewBox="0 0 20 22"><path d="M3 1.5l15 9.5-15 9.5z" fill="#0b0d11"/></svg></div>
+  <div class="tb"><svg width="14" height="14" viewBox="0 0 14 14"><rect x="1" y="1" width="12" height="12" rx="2" fill="#9aa3b2"/></svg></div>
+  <div class="tb on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2.2"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg></div>
+  <div class="time" style="margin-left:6px"><small>POSIÇÃO</small>3.2.1</div>
+  <div class="track" id="track"></div>
+  <div class="time" style="text-align:right;width:84px;white-space:nowrap"><small>DURAÇÃO</small>4 comp.</div>
+  <div style="display:flex;align-items:center;gap:10px;margin-left:8px;flex:none">
+   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9aa3b2" stroke-width="2"><path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+   <div style="width:110px;height:4px;border-radius:2px;background:#232833;position:relative"><div style="width:78%;height:100%;border-radius:2px;background:#d6dbe4"></div><div style="position:absolute;left:78%;top:-5px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#eef1f6"></div></div>
+  </div>
+ </div>
+</div>
+<div class="panel insp">
+ <div class="lbl">Frase 2 de 2 · compassos 3–4</div>
+ <div style="display:flex;align-items:center;justify-content:space-between;margin:8px 0 14px">
+  <div style="font-size:38px;font-weight:700;letter-spacing:-.02em;line-height:1">Resposta</div>
+  <div style="display:flex;gap:6px">
+   <div class="ic" style="width:30px;height:30px;border-color:#1d4a45;background:#0c1d1c"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2.6"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg></div>
+   <div class="ic" style="width:30px;height:30px;border-color:#1d4a45;background:#0c1d1c"><svg width="12" height="13" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2.6"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0"/></svg></div>
+  </div>
+ </div>
+ <div class="lbl" style="margin-bottom:8px;display:flex;justify-content:space-between">Rota da frase<span style="color:#5ff0d6;letter-spacing:.08em">arraste os pontos</span></div>
+ <div id="contour" style="height:104px;border-radius:10px;background:#0b0d12;border:1px solid #1f242e;margin-bottom:16px;position:relative;overflow:hidden"></div>
+ <div class="lbl" style="margin-bottom:9px">Papel da frase</div>
+ <div class="seg" style="margin-bottom:16px"><div>Pergunta</div><div class="on">Resposta</div><div>Gancho</div><div>Final</div></div>
+ <div style="display:grid;grid-template-columns:1.35fr 1fr;gap:12px;margin-bottom:16px">
+  <div><div class="lbl" style="margin-bottom:9px">Termina em</div><div class="seg"><div class="on">Tônica</div><div>3ª</div><div>5ª</div><div>Aberto</div></div></div>
+  <div><div class="lbl" style="margin-bottom:9px">Oitava</div><div class="seg"><div>−1</div><div class="on">0</div><div>+1</div></div></div>
+ </div>
+ <div class="lbl" style="margin-bottom:9px">Trocar por</div>
+ <div style="display:grid;gap:6px">
+  <div class="alt">Mesmo ritmo <em>outras notas</em></div>
+  <div class="alt">Mais simples <em>menos notas</em></div>
+   </div>
+ <div class="foot">
+  <div style="border-right:1px solid #1c2029;padding-right:12px"><div class="lbl" style="margin-bottom:5px">Levada</div><div style="display:flex;align-items:center;justify-content:space-between"><div style="font-size:15px;font-weight:700">Swing</div><div style="color:#6b7383;font-size:13px">‹ ›</div></div></div>
+  <div><div class="lbl" style="margin-bottom:5px">Timbre</div><div style="display:flex;align-items:center;justify-content:space-between"><div style="font-size:15px;font-weight:700">Cristal</div><div style="color:#6b7383;font-size:13px">‹ ›</div></div></div>
+ </div>
+</div>
+<div class="panel"><div class="knobs" id="knobs"></div></div>
+<div class="panel act">
+ <div class="btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#d6dbe4" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/></svg>VARIAÇÃO</div>
+ <div class="btn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#d6dbe4" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.3" fill="#d6dbe4"/><circle cx="15.5" cy="15.5" r="1.3" fill="#d6dbe4"/><circle cx="12" cy="12" r="1.3" fill="#d6dbe4"/></svg>ALEATÓRIO</div>
+ <div class="btn go">✦ GERAR</div>
+ <div class="btn drag">⠿ MIDI</div>
+ <div class="btn drag">⠿ WAV</div>
+</div>
+<div class="help"><i>?</i>Rota da frase: arraste um ponto e as notas sobem ou descem junto, sempre na escala e caindo no acorde. A linha tracejada é a rota antes de editar.</div>
+</div>
+<script>
+const g=document.getElementById('grid');const W=g.clientWidth,H=g.clientHeight;
+const KB=46,RUL=22,CL=40,BL=58,BEATS=16,PX=(W-KB)/BEATS;
+const el=(t,s,h)=>{const e=document.createElement(t);Object.assign(e.style,s);if(h)e.innerHTML=h;return e};
+const LO=62,HI=84,rows=HI-LO+1,top0=RUL+CL+8,bassTop=H-BL,RH=(bassTop-8-top0)/rows;
+const blk=n=>[1,3,6,8,10].includes(n%12);
+const SC=[0,2,3,5,7,8,10];
+// ruler
+for(let b=0;b<=BEATS;b++){const x=KB+b*PX;
+ g.appendChild(el('div',{position:'absolute',left:x+'px',top:(b%4?12:0)+'px',width:'1px',height:(b%4?10:RUL)+'px',background:b%4?'#262b36':'#2e3440'}));
+ if(b%4==0&&b<BEATS)g.appendChild(el('div',{position:'absolute',left:x+8+'px',top:'1px',fontSize:'11px',color:'#7d8594',fontWeight:600},String(b/4+1)));}
+// piano keys
+g.appendChild(el('div',{position:'absolute',left:'0',top:top0+'px',width:KB-6+'px',height:rows*RH+'px',background:'#c9cdd6',borderRadius:'0 4px 4px 0'}));
+for(let p=LO;p<=HI;p++){const y=top0+(HI-p)*RH,inS=SC.includes(p%12);
+ g.appendChild(el('div',{position:'absolute',left:KB+'px',top:y+'px',width:(W-KB)+'px',height:RH+'px',background:inS?'#121820':'#0c0f14',borderBottom:p%12==0?'1px solid #20242d':'none'}));
+ if(blk(p)){g.appendChild(el('div',{position:'absolute',left:'0',top:y+1+'px',width:'26px',height:RH-2+'px',background:'#1a1d24',borderRadius:'0 3px 3px 0',zIndex:2}));}
+ else if(p%12==0||p%12==5)g.appendChild(el('div',{position:'absolute',left:'0',top:y+RH-1+'px',width:KB-6+'px',height:'1px',background:'#8d929c',zIndex:1}));
+ if(p%12==0)g.appendChild(el('div',{position:'absolute',left:'27px',top:y+RH/2-5+'px',fontSize:'8.5px',color:'#5a606c',fontWeight:700,zIndex:3},'C'+(p/12-1)));}
+for(let b=0;b<=BEATS*2;b++){const x=KB+b*PX/2;
+ g.appendChild(el('div',{position:'absolute',left:x+'px',top:top0+'px',width:'1px',height:rows*RH+'px',background:b%8?(b%2?'#ffffff04':'#ffffff08'):'#ffffff16'}));}
+// chords lane (from Chord Code)
+const F={t:'#2ee6c5',s:'#9d8cff',d:'#ff6aa8'};
+const chords=[['Cm9','i','t',0,4,[0,3,7,10,2]],['A♭maj7','VI','s',4,2,[8,0,3,7]],['B♭6','VII','d',6,2,[10,2,5,7]],
+ ['Fm9','iv','s',8,4,[5,8,0,3,7]],['A♭maj7','VI','s',12,2,[8,0,3,7]],['G7sus','V','d',14,1,[7,0,2,5]],['G7','V','d',15,1,[7,11,2,5]]];
+chords.forEach(([n,deg,f,st,len])=>{const x=KB+st*PX+2,w=len*PX-4;
+ const d=el('div',{position:'absolute',left:x+'px',top:RUL+4+'px',width:w+'px',height:CL-6+'px',borderRadius:'8px',background:'#141820',border:'1px solid #222733',padding:'0 10px',display:'flex',alignItems:'center',gap:'8px',overflow:'hidden',whiteSpace:'nowrap'},
+ `<span style="font-size:${len>1?13.5:11.5}px;font-weight:700">${n}</span><span style="font-size:10.5px;font-weight:600;color:${F[f]}">${deg}</span>`);
+ d.appendChild(el('div',{position:'absolute',left:0,top:0,bottom:0,width:'3px',background:F[f]}));g.appendChild(d);});
+g.appendChild(el('div',{position:'absolute',left:'0',top:RUL+4+'px',width:KB-8+'px',height:CL-6+'px',display:'grid',placeItems:'center'},`<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#2ee6c5" stroke-width="2.2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>`));
+// phrase brackets
+[['PERGUNTA',0,8,false],['RESPOSTA',8,16,true]].forEach(([t,a,b,sel])=>{
+ g.appendChild(el('div',{position:'absolute',left:KB+a*PX+2+'px',top:top0+'px',width:(b-a)*PX-4+'px',height:rows*RH+'px',background:sel?'linear-gradient(180deg,#2ee6c50a,#7c5cff0a)':'transparent',border:sel?'1px solid #2ee6c533':'none',borderRadius:'8px',zIndex:1}));
+ g.appendChild(el('div',{position:'absolute',left:KB+a*PX+12+'px',top:top0+6+'px',fontSize:'9.5px',letterSpacing:'.14em',fontWeight:700,color:sel?'#5ff0d6':'#4a505c',zIndex:3},t));});
+// melody
+const mel=[[0,1,75,1],[1,.5,74,1],[1.5,.5,72,0],[2,.5,70,1],[2.5,1.5,67,1],
+ [4,.5,72,1],[4.5,.5,75,1],[5,1,79,1],[6,.5,77,1],[6.5,.5,75,0],[7,1,74,1],
+ [8,1,72,1],[9,.5,75,1],[9.5,.5,79,0],[10,.5,82,1],[10.5,1.5,84,1],
+ [12,.5,79,1],[12.5,.5,77,0],[13,1,75,1],[14,.75,74,1],[14.75,.25,72,1],[15,1,71,1]];
+mel.forEach(([st,len,p,strong])=>{const y=top0+(HI-p)*RH+1,sel=st>=8;
+ const s={position:'absolute',left:KB+st*PX+2+'px',top:y+'px',width:len*PX-4+'px',height:RH-2+'px',borderRadius:'5px',zIndex:4};
+ if(strong){s.background='linear-gradient(90deg,#2ee6c5,#7c5cff)';s.opacity=sel?1:.75;if(sel)s.boxShadow='0 0 14px #2ee6c555';}
+ else{s.border='1.5px solid '+(sel?'#5ff0d6':'#3c8f86');s.background='#0e1a1b';}
+ g.appendChild(el('div',s));});
+// bass lane
+g.appendChild(el('div',{position:'absolute',left:'0',right:'0',top:bassTop+'px',height:'1px',background:'#1c2029'}));
+g.appendChild(el('div',{position:'absolute',left:KB+'px',top:bassTop+'px',width:W-KB+'px',height:BL+'px',background:'#0c0f14',borderRadius:'0 0 8px 8px'}));
+g.appendChild(el('div',{position:'absolute',left:'0',top:bassTop+14+'px',width:KB-6+'px',fontSize:'9px',fontWeight:700,letterSpacing:'.1em',color:'#6b7383',textAlign:'center',lineHeight:'1.5'},'GRAVE'));
+const bass=[[0,1.5,0],[2,.5,0],[2.5,1.5,7],[4,2,8],[6,2,10],[8,1.5,5],[10,.5,5],[10.5,1.5,8],[12,2,8],[14,1,7],[15,.75,7],[15.75,.25,11]];
+bass.forEach(([st,len,pc])=>{const y=bassTop+10+(11-pc)*2.8;
+ g.appendChild(el('div',{position:'absolute',left:KB+st*PX+2+'px',top:y+'px',width:len*PX-4+'px',height:'8px',borderRadius:'3px',background:'#7d8594',opacity:.55}));});
+g.appendChild(el('div',{position:'absolute',left:'0',top:bassTop+32+'px',width:KB-6+'px',fontSize:'8.5px',fontWeight:700,letterSpacing:'.06em',color:'#b9f24a',textAlign:'center'},'→ BASS'));
+// transport track + playhead
+{const tr=document.getElementById('track'),tw=tr.clientWidth;
+ mel.forEach(([st,len,p])=>tr.appendChild(el('div',{position:'absolute',left:st/16*tw+1+'px',top:(38-(p-64)*1.5)+'px',width:Math.max(2,len/16*tw-2)+'px',height:'3px',borderRadius:'2px',background:st<9.3?'#2ee6c5':'#3a4a50'})));
+ const x=9.3/16*tw;tr.appendChild(el('div',{position:'absolute',left:x+'px',top:0,bottom:0,width:'2px',background:'#fff',zIndex:3}));
+ for(let b=1;b<4;b++)tr.appendChild(el('div',{position:'absolute',left:b/4*tw+'px',top:0,bottom:0,width:'1px',background:'#2a2f3a',zIndex:2}));}
+const ph=KB+9.3*PX;g.appendChild(el('div',{position:'absolute',left:ph+'px',top:'0',width:'2px',height:H+'px',background:'#fff',opacity:.85,zIndex:7}));
+g.appendChild(el('div',{position:'absolute',left:ph-5+'px',top:'0',borderLeft:'6px solid transparent',borderRight:'6px solid transparent',borderTop:'8px solid #fff',zIndex:7}));
+// contour of selected phrase (editable route)
+{const c=document.getElementById('contour'),cw=318,chh=104;
+ const sel=mel.filter(m=>m[0]>=8),X=m=>(m[0]-8+m[1]/2)/8*(cw-24)+12,Y=p=>chh-14-(p-70)/14*(chh-30);
+ const OLD=[72,75,77,79,80,79,77,75,74,72,71];const orig=sel.map((m,i)=>[X(m),Y(OLD[i])]);
+ const edit=sel.map(m=>[X(m),Y(m[2])]);
+ let s=`<svg width="${cw}" height="${chh}" style="position:absolute;left:0;top:0"><defs><linearGradient id="cg"><stop offset="0" stop-color="#2ee6c5"/><stop offset="1" stop-color="#7c5cff"/></linearGradient></defs>`;
+ for(let i=1;i<4;i++)s+=`<line x1="0" x2="${cw}" y1="${i*chh/4}" y2="${i*chh/4}" stroke="#ffffff08"/>`;
+ s+=`<polyline points="${orig.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#4a505c" stroke-width="1.6" stroke-dasharray="4 4"/>`;
+ s+=`<path d="M${edit.map(p=>p.join(' ')).join(' L')} L${edit[edit.length-1][0]} ${chh} L${edit[0][0]} ${chh}Z" fill="url(#cg)" opacity=".10"/>`;
+ s+=`<polyline points="${edit.map(p=>p.join(',')).join(' ')}" fill="none" stroke="url(#cg)" stroke-width="2.4" stroke-linejoin="round"/>`;
+ edit.forEach((p,i)=>{if(i==4)s+=`<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="#2ee6c533"/><circle cx="${p[0]}" cy="${p[1]}" r="5.5" fill="#fff" stroke="#2ee6c5" stroke-width="2"/><path d="M${p[0]} ${p[1]-15}l-4 5h8z M${p[0]} ${p[1]+15}l-4 -5h8z" fill="#5ff0d6"/>`;else s+=`<circle cx="${p[0]}" cy="${p[1]}" r="3.4" fill="#eef1f6" stroke="#0b0d12" stroke-width="1.5"/>`;});
+ const p4=edit[4];s+=`<rect x="${p4[0]+12}" y="${p4[1]-9}" width="38" height="18" rx="5" fill="#141820" stroke="#2a3040"/><text x="${p4[0]+31}" y="${p4[1]+4}" fill="#eef1f6" font-size="10.5" font-weight="700" text-anchor="middle" font-family="Inter">C6</text>`;
+ s+='</svg>';c.innerHTML=s;
+ c.insertAdjacentHTML('afterend',`<div style="display:flex;gap:6px;margin:-8px 0 16px">${['Sobe','Desce','Arco','Vale','Reta'].map((t,i)=>`<div style="flex:1;height:26px;border-radius:7px;border:1px solid ${i==2?'#2ee6c5':'#232834'};background:${i==2?'#0c2422':'#141820'};display:grid;place-items:center;font-size:11px;font-weight:600;color:${i==2?'#eef1f6':'#8d95a3'}">${t}</div>`).join('')}</div>`);}
+// edited notes in roll follow the route: ghost of old positions
+[[10,.5,79],[10.5,1.5,80],[9.5,.5,77]].forEach(([st,len,p])=>{const y=top0+(HI-p)*RH+1;g.appendChild(el('div',{position:'absolute',left:KB+st*PX+2+'px',top:y+'px',width:len*PX-4+'px',height:RH-2+'px',borderRadius:'5px',border:'1px dashed #5a606c',zIndex:3}));});
+// stepped knobs
+const K=[['Densidade',['Vazia','Leve','Média','Cheia','Máxima'],2],['Registro',['Grave','Médio-grave','Médio','Agudo','Alto'],2],
+ ['Saltos',['Liso','Pequenos','Normal','Grandes','Pulos'],2],['Repetição',['Sempre nova','Pouca','Normal','Gancho','Mantra'],3],['Humanizar',['Off','Leve','Médio','Solto','Ao vivo'],1]];
+const kn=document.getElementById('knobs');
+K.forEach(([name,steps,sel],ki)=>{const n=steps.length,cx=80,cy=70,r=46,a0=135,span=270;let s=`<svg width="170" height="134" viewBox="-5 0 170 134">`;
+ const pol=(a,rr)=>[cx+rr*Math.cos(a*Math.PI/180),cy+rr*Math.sin(a*Math.PI/180)];
+ const gap=12,seg=(span-gap*(n-1))/n;
+ s+=`<defs><linearGradient id="ag${ki}" x1="0" x2="1"><stop offset="0" stop-color="#2ee6c5"/><stop offset="1" stop-color="#7c5cff"/></linearGradient><radialGradient id="kg${ki}" cx=".5" cy=".3" r=".8"><stop offset="0" stop-color="#2a303b"/><stop offset="1" stop-color="#12151b"/></radialGradient></defs>`;
+ for(let i=0;i<n;i++){const s1=a0+i*(seg+gap),s2=s1+seg;const [x1,y1]=pol(s1,r),[x2,y2]=pol(s2,r);
+  s+=`<path d="M${x1} ${y1}A${r} ${r} 0 0 1 ${x2} ${y2}" fill="none" stroke="${i<=sel?`url(#ag${ki})`:'#232833'}" stroke-width="7"/>`;const [tx,ty]=pol(s1+seg/2,r+12);s+=`<circle cx="${tx}" cy="${ty}" r="2" fill="${i==sel?'#5ff0d6':'#3a404c'}"/>`;}
+ s+=`<circle cx="${cx}" cy="${cy}" r="31" fill="url(#kg${ki})" stroke="#2c323d"/>`;
+ const am=a0+sel*(seg+gap)+seg/2;const [px,py]=pol(am,24),[qx,qy]=pol(am,11);
+ s+=`<line x1="${qx}" y1="${qy}" x2="${px}" y2="${py}" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>`;
+ s+=`<text x="${pol(a0,r)[0]-2}" y="${pol(a0,r)[1]+20}" fill="#5a606c" font-size="10" font-weight="600" text-anchor="middle" font-family="Inter">${steps[0].toUpperCase()}</text>`;
+ s+=`<text x="${pol(a0+span,r)[0]+2}" y="${pol(a0+span,r)[1]+20}" fill="#5a606c" font-size="10" font-weight="600" text-anchor="middle" font-family="Inter">${steps[n-1].toUpperCase()}</text></svg>`;
+ kn.appendChild(el('div',{},`<div class="k">${s}<div class="lbl" style="color:#9aa3b2;margin-top:-2px">${name}</div><div class="v">${steps[sel]}</div></div>`));});
+</script></body></html>

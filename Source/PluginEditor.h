@@ -3,14 +3,10 @@
 #include "PluginProcessor.h"
 #include "UpdateChecker.h"
 #include "License.h"
-
-namespace Theme {
-constexpr int width = 1240, height = 820;
-const juce::Colour bg { 0xff0c0e13 }, panel { 0xff141821 }, panel2 { 0xff1b2030 }, line { 0xff262d40 },
-    fg { 0xffe8ecf5 }, mute { 0xff8590a8 }, quiet { 0xff4a5470 }, acc { 0xff2ee6c5 }, acc2 { 0xff7c5cff }, ink { 0xff04201b };
-juce::Font font(float h, bool bold = false);
-juce::ColourGradient accent(juce::Rectangle<float>);
-}
+#include "AMUI.h"
+#include "MelodyUi.h"
+#include "LoopView.h"
+#include "FxPage.h"
 
 class MelodyLook : public juce::LookAndFeel_V4 {
 public:
@@ -25,28 +21,15 @@ public:
     void drawLinearSlider(juce::Graphics&, int, int, int, int, float, float, float, juce::Slider::SliderStyle, juce::Slider&) override;
 };
 
-class Segmented : public juce::Component, public juce::SettableTooltipClient {
-public:
-    Segmented(std::initializer_list<const char*> options);   // UTF-8 labels
-    void setSelected(int i) { selected = i; repaint(); }
-    int getSelected() const { return selected; }
-    std::function<void(int)> onChange;
-    void paint(juce::Graphics&) override;
-    void mouseDown(const juce::MouseEvent&) override;
-private:
-    juce::StringArray options;
-    int selected {};
-};
-
-enum class Icon { none, play, stop, variation, random, sparkle, sub, midi, wave, save, history, gear };
-void drawIcon(juce::Graphics&, Icon, juce::Rectangle<float>, juce::Colour);
+using Icon = AMUI::Icon;
+using AMUI::drawIcon;
 
 class ActionButton : public juce::Button {
 public:
-    ActionButton(juce::String text, Icon i = Icon::none, bool accent = false) : Button(text), icon(i), isAccent(accent) {}
+    ActionButton(juce::String text, Icon i = Icon::none, bool accent = false, bool heroButton = false) : Button(text), icon(i), isAccent(accent), hero(heroButton) {}
     void paintButton(juce::Graphics&, bool over, bool down) override;
     Icon icon;
-    bool isAccent;
+    bool isAccent, hero;
     bool lit {};
 };
 
@@ -56,7 +39,8 @@ public:
     explicit IconButton(Icon i) : Button("icon"), icon(i) { setMouseCursor(juce::MouseCursor::PointingHandCursor); }
     void paintButton(juce::Graphics&, bool over, bool down) override;
     Icon icon;
-    bool dot {};   // yellow dot: an update is available
+    bool dot {};     // yellow dot: an update is available
+    bool ghost {};   // no box, small icon (the timbre arrows inside their field)
 };
 
 // What the update check found; owned by the editor, shown in the settings panel.
@@ -106,6 +90,7 @@ private:
     bool busy {}, failed {};
     juce::TextEditor field;
     ActionButton activate { "ATIVAR", Icon::none, true }, cancel { "CANCELAR" };
+    IconButton closeBtn { Icon::close };
 };
 
 class SettingsPanel : public juce::Component, private juce::Timer {
@@ -121,6 +106,7 @@ public:
     std::function<void(float)> setWindowScale;
     std::function<juce::String()> licenseEmail;
     std::function<void()> changeLicense;
+    std::function<void()> openManual, showWelcome;
     static constexpr std::array<float, 5> scaleValues { 0.75f, 0.9f, 1.0f, 1.25f, 1.5f };
 private:
     void timerCallback() override { repaint(); }
@@ -131,6 +117,8 @@ private:
     juce::Rectangle<float> scaleChip(size_t i) const { return { 18.0f + (float) i * 61.6f, 516, 56, 32 }; }
     juce::Rectangle<float> licenseRow() const { return { 18, 602, panelWidth - 36.0f, 40 }; }
     juce::Rectangle<float> updateRow() const { return { 18, 686, panelWidth - 36.0f, 40 }; }
+    juce::Rectangle<float> manualRow() const { return { 18, 770, 176, 40 }; }
+    juce::Rectangle<float> welcomeRow() const { return { 202, 770, panelWidth - 220.0f, 40 }; }
     juce::Rectangle<float> closeArea() const { return { panelWidth - 46.0f, 14, 30, 30 }; }
     juce::Rectangle<float> chip(size_t i) const { return { 18.0f + (float) (i % 4) * 77.0f, 152.0f + (float) (i / 4) * 38.0f, 70, 32 }; }
     bool isOver(juce::Rectangle<float> r) const { return r.contains(mouse); }
@@ -140,52 +128,15 @@ private:
     juce::Point<float> mouse { -1, -1 };
 };
 
-class DragMidiButton : public ActionButton {
+// First-open screen: what Melody Code 2.0 does in four steps, with the way to the PDF tutorial.
+class WelcomePanel : public juce::Component {
 public:
-    using ActionButton::ActionButton;
-    std::function<juce::StringArray()> files;
-    std::function<void()> dragFailed;   // the host refused the drag: show the files in a folder instead
-    void mouseDrag(const juce::MouseEvent&) override;
-};
-
-class LockButton : public juce::Button {
-public:
-    LockButton() : Button("lock") {}
-    void paintButton(juce::Graphics&, bool over, bool down) override;
-    bool locked {};
-};
-
-class PianoRoll : public juce::Component {
-public:
-    explicit PianoRoll(MelodyCodeProcessor&);
-    void refresh();
+    WelcomePanel();
+    std::function<void()> onClose, onManual;
     void paint(juce::Graphics&) override;
     void resized() override;
-    void mouseDown(const juce::MouseEvent&) override;
-    void mouseDrag(const juce::MouseEvent&) override;
-    void mouseUp(const juce::MouseEvent&) override;
-    void mouseMove(const juce::MouseEvent&) override;
-    void mouseDoubleClick(const juce::MouseEvent&) override;
-    bool keyPressed(const juce::KeyPress&) override;
-
-    static constexpr int headerH = 38, subH = 52, keyW = 52;
 private:
-    struct Hit { int index { -1 }; bool edge {}; };
-    juce::Rectangle<float> noteArea() const;
-    float stepW() const;
-    float rowH() const;
-    double stepAt(float x) const;
-    int pitchAt(float y) const;
-    Hit hit(juce::Point<float>) const;
-    juce::Rectangle<float> noteRect(const mc::Note&) const;
-    void commit();
-
-    MelodyCodeProcessor& proc;
-    mc::Pattern pat;
-    std::vector<mc::Note> notes;
-    int lo { 55 }, hi { 79 };
-    int selected { -1 };
-    struct Drag { int index { -1 }; bool resize {}; double offset {}; int pitch0 {}, startPitch {}; bool moved {}; } drag;
+    ActionButton start { juce::String::fromUTF8("COMEÇAR"), Icon::sparkle, true }, manual { "ABRIR TUTORIAL (PDF)", Icon::note };
 };
 
 class MelodyCodeEditor : public juce::AudioProcessorEditor, public juce::DragAndDropContainer,
@@ -195,6 +146,9 @@ public:
     ~MelodyCodeEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress&) override;   // ESPAÇO: play / stop
+    void showFxPage(bool);
+    void openManual();
 
 private:
     struct Content : juce::Component {
@@ -204,44 +158,75 @@ private:
     };
     void paintContent(juce::Graphics&);
     void layout();
+    void layoutTransport();
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void timerCallback() override;
     void syncControls();
+    void selectPhrase(int);
+    void updateHelp();
+    void note(const juce::String&);    // a short message in the help strip (setting waits for GERAR, ...)
     juce::StringArray writeMidiFiles(const juce::File& folder, const juce::String& base, juce::String& error);
     juce::StringArray dragMidiFiles(juce::String& error);
     juce::File dragWavFile(juce::String& error);
     void revealForDrag(bool wav);
+    void dragOut(bool wav);
     void showProblem(const juce::String& title, const juce::String& message);
-    void saveMidi();
-    void refreshAfterSetting(bool harmonyToo);
-    void showHint(const juce::String&);
+    void showMenu(int which, juce::Component& target);    // 0 key, 1 scale, 2 style, 3 vibe
+    void showLinkMenu();
+    void showHistory();
+    void showKitMenu();
+    float panelScale() const { return (float) getWidth() / (float) Theme::windowWidth; }
 
     MelodyCodeProcessor& proc;
     MelodyLook look;
     Content content { *this };
-    juce::ComboBox keyBox, scaleBox, styleBox, vibeBox, soundBox;
-    PianoRoll roll { proc };
-    Segmented role { "L\xc3\x8d" "DER", "REFR\xc3\x83O", "RESPOSTA" }, feel { "RETO", "SWING", "TERCINA" }, density { "BAIXA", "M\xc3\x89" "DIA", "ALTA" },
-        range { "GRAVE", "M\xc3\x89" "DIO", "AGUDO" }, bars { "2", "4", "8" };
-    juce::TooltipWindow tooltips { this, 650 };
-    juce::Slider bpm, bassVol, melVol, chordVol;
-    ActionButton play { "OUVIR", Icon::play }, vari { juce::String::fromUTF8("VARIAÇÃO"), Icon::variation },
-        newMel { "NOVA MELODIA", Icon::random }, gen { "GERAR", Icon::none, true },
-        historyBtn { juce::String::fromUTF8("HISTÓRICO"), Icon::history }, save { "SALVAR MIDI", Icon::save };
-    DragMidiButton dragBtn { "ARRASTAR MIDI", Icon::midi }, dragWav { "ARRASTAR WAV", Icon::wave };
-    IconButton gear { Icon::gear };
+
+    // header
+    mui::Segmented pageTabs;
+    mui::ChoiceChip keyChip, scaleChip, styleChip, vibeChip;
+    mui::FlatButton historyButton { mui::FlatButton::Style::icon, Icon::history }, settingsButton { mui::FlatButton::Style::icon, Icon::gear };
+    mui::Pill linkPill, syncPill, midiPill;
+
+    // editor
+    mui::Segmented barsControl, viewControl;
+    mui::LoopView loopView { proc };
+    mui::FlatButton playButton { mui::FlatButton::Style::round, Icon::play }, stopButton { mui::FlatButton::Style::icon, Icon::stop },
+                    loopButton { mui::FlatButton::Style::icon, Icon::variation };
+    mui::OverviewTrack overview { proc };
+    mui::MasterKnob masterKnob;
+    FxPage fxPage { proc };
+    bool fxShown {};
+
+    // inspector
+    mui::FlatButton regenButton { mui::FlatButton::Style::icon, Icon::variation }, lockButton { mui::FlatButton::Style::icon, Icon::unlock };
+    mui::RouteView route { proc };
+    mui::Segmented shapeControl, roleControl, endingControl, octaveControl;
+    std::array<mui::AlternativeRow, 3> alternatives;
+    mui::StepField feelField, kitField;
+
+    // knobs and actions
+    mui::SteppedKnob densityKnob, registerKnob, leapKnob, repeatKnob, humanizeKnob;
+    mui::FlatButton variationButton { mui::FlatButton::Style::ghost, Icon::variation, juce::String::fromUTF8("VARIAÇÃO") },
+                    randomButton { mui::FlatButton::Style::ghost, Icon::dice, juce::String::fromUTF8("ALEATÓRIO") },
+                    generateButton { mui::FlatButton::Style::hero, Icon::sparkle, "GERAR" };
+    mui::DragTile midiTile, wavTile;
+    mui::HelpStrip help;
+    juce::String noteText;
+    juce::uint32 noteUntil {};
+
+    int phrase {};
+    juce::uint64 shownSeed { ~0ull };
     ModalOverlay overlay;
     void openSettings();
     void checkLicense();
     void showLicense(LicensePanel::Mode);
+    void showWelcome();
     void applyWindowScale(float);
     juce::SharedResourcePointer<LicenseManager> license;
     int licenseTicks {};
     void checkForUpdates(bool silent);
     UpdateStatus update;
     UpdateChecker updateChecker;
-    juce::String hint;
-    juce::uint32 hintUntil {};
     std::unique_ptr<juce::FileChooser> chooser;
     juce::ComponentBoundsConstrainer constrainer;
 };

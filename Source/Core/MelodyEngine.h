@@ -23,7 +23,7 @@ constexpr int autoKey = -1, autoScale = -1;   // "PADRÃO": the engine picks
 enum class Style { automatic, funkBR, pop, trap, rnb, reggaeton, house, afrobeats, orchestral, drill, mpb, lofi,
                    deepHouse, techHouse, melodicTechno, trance, futureBass, ukGarage, count };
 // The vibe is the sound's aesthetic (effects); it never changes the notes.
-enum class Vibe { clean, dreamy, dark, tape, space, count };
+enum class Vibe { clean, dreamy, dark, tape, space, standard, count };   // standard (PADRÃO) last: saved ids stay
 enum class Feel { straight, swing, triplet, count };
 enum class Role { lead, hook, counter, count };
 enum class Density { low, mid, high, count };
@@ -40,17 +40,23 @@ struct Settings {
     int key { autoKey };            // 0..11 or autoKey
     int scale { autoScale };        // ccp::ScaleType index or autoScale
     Style style { Style::automatic };
-    Vibe vibe { Vibe::dreamy };
+    Vibe vibe { Vibe::standard };
     Feel feel { Feel::straight };
     Role role { Role::lead };
     Density density { Density::mid };
     Range range { Range::mid };
     int bars { 4 };
+    // Melody Code 2.0 knobs, five fixed levels each (-1 = not set: the three-step Density / Range above decide).
+    int densityLevel { -1 };    // VAZIA, LEVE, MÉDIA, CHEIA, MÁXIMA
+    int registerLevel { -1 };   // GRAVE, MÉDIO-GRAVE, MÉDIO, AGUDO, ALTO
+    int leapLevel { -1 };       // LISO, PEQUENOS, NORMAL, GRANDES, PULOS (interval sizes)
+    int repeatLevel { -1 };     // SEMPRE NOVA, POUCA, NORMAL, GANCHO, MANTRA (how much the motif comes back)
+    int humanize { 0 };         // OFF, LEVE, MÉDIO, SOLTO, AO VIVO: applied when playing and exporting, never to the notes on screen
 };
 
 struct Pattern {
     Settings settings;
-    Style style { Style::pop };                         // resolved (never automatic)
+    Style style { Style::pop };                         // automatic = the neutral PADRÃO engine
     int key { 9 };                                      // resolved
     ccp::ScaleType scale { ccp::ScaleType::naturalMinor };   // resolved
     ccp::Progression progression;      // one chord per bar (a held chord repeats in the next bar)
@@ -60,6 +66,11 @@ struct Pattern {
     std::vector<Note> bass, melody;
     std::vector<Note> chords;          // the progression played in the genre's comping rhythm, under the melody
     uint32_t seed {};                  // composition seed: same context + seed = same melody
+    // LINK: chords that came from Chord Code, at their own times (several per bar are fine). When set, chordAt
+    // follows them, so the melody's strong notes land on the chord that really sounds there.
+    struct LinkedChord { int start {}, length {}; ccp::Chord chord; };
+    std::vector<LinkedChord> linked;
+    int64_t linkSerial { -1 };         // the LINK serial these chords came from (-1 = Melody's own chords)
     int bars() const { return progression.chordCount; }
     int lengthTicks() const { return bars() * barTicks; }
     int chordIndexAt(int tick) const {
@@ -70,7 +81,13 @@ struct Pattern {
         if (b > 0 && tick < b * barTicks + chordShift[(size_t) b] * step) return b - 1;
         return b;
     }
-    const ccp::Chord& chordAt(int tick) const { return progression.chords[(size_t) chordIndexAt(tick)]; }
+    const ccp::Chord& chordAt(int tick) const {
+        if (!linked.empty()) {
+            for (const auto& c : linked) if (tick >= c.start && tick < c.start + c.length) return c.chord;
+            return tick < linked.front().start ? linked.front().chord : linked.back().chord;
+        }
+        return progression.chords[(size_t) chordIndexAt(tick)];
+    }
 };
 
 ccp::GenerationSettings harmonySettings(Style resolvedStyle, int key, ccp::ScaleType);
@@ -105,6 +122,9 @@ private:
     ccp::ProgressionGenerator harmony;
     std::deque<uint64_t> recent;
 };
+
+// Humanized copy of a line (HUMANIZAR): small timing and velocity changes, the same for the same seed.
+std::vector<Note> humanized(const std::vector<Note>&, int level, uint32_t seed);
 
 std::vector<uint8_t> midiBytes(const std::vector<Note>&, int bpm, int channel, int lengthTicks = 0);
 const char* styleName(Style);

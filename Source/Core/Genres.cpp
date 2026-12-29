@@ -8,6 +8,39 @@ using K = ccp::ChordKind;
 constexpr K tr = K::triad, s7 = K::seventh, n9 = K::ninth, a9 = K::add9, su2 = K::sus2;
 constexpr int H = 99;
 
+// PADRÃO: no genre. Plain, singable figures any producer would start from; nothing that says "funk" or "house".
+const Engine& standard() {
+    static const Engine e {
+        "PADRÃO", "neutral and singable: a clear motif with one memorable leap, an answer, a contrast and a return",
+        { S::major, S::naturalMinor },
+        { { { 0, 5, 2, 6 }, { tr, tr, tr, tr } }, { { 0, 3, 5, 4 }, { tr, tr, tr, tr } }, { { 0, 5, 3, 4 }, { tr, tr, tr, tr } },
+          { { 0, 6, 5, 6 }, { tr, tr, tr, tr } } },
+        { { { 0, 4, 5, 3 }, { tr, tr, tr, tr } }, { { 0, 5, 3, 4 }, { tr, tr, tr, tr } }, { { 5, 3, 0, 4 }, { tr, tr, tr, tr } },
+          { { 0, 3, 4, 3 }, { tr, tr, tr, tr } } },
+        { { 0, 0, 0, 0 }, { 0, 0, 0, -2 }, { 0, -2, 0, -2 } },
+        { { { 0, 4 }, { 4, 4 }, { 8, 4 }, { 12, 4 } },
+          { { 0, 4 }, { 4, 2 }, { 6, 2 }, { 8, 8 } },
+          { { 0, 6 }, { 6, 2 }, { 8, 4 }, { 12, 4 } },
+          { { 2, 2 }, { 4, 4 }, { 8, 2 }, { 10, 6 } },
+          { { 0, 4 }, { 6, 2 }, { 8, 4 }, { 14, 2 } },
+          { { 0, 2 }, { 2, 2 }, { 4, 4 }, { 8, 4 }, { 12, 4 } },
+          { { 0, 8 }, { 8, 4 }, { 12, 4 } },
+          { { 0, 3 }, { 3, 3 }, { 6, 2 }, { 8, 8 } },
+          { { 0, 4 }, { 4, 4 }, { 10, 6 } },
+          { { 0, 2 }, { 2, 2 }, { 4, 2 }, { 6, 2 }, { 8, 4 }, { 12, 2 }, { 14, 2 } },
+          { { 4, 2 }, { 6, 2 }, { 8, 8 } },
+          { { 0, 6 }, { 6, 6 }, { 12, 4 } } },
+        { { { 0, 6 }, { 6, 2 }, { 8, 6 }, { 14, 2 } }, { { 0, 4 }, { 4, 4 }, { 8, 4 }, { 12, 4 } },
+          { { 0, 3 }, { 3, 3 }, { 6, 2 }, { 8, 4 }, { 12, 4 } }, { { 0, 8 }, { 10, 2 }, { 12, 4 } } },
+        4.0, .35, .2, .3, .5, .45, .8, .35, .3,
+        { 2, 1.5, 1.5, 1.5, 1 },
+        { "SABC", "SAXC", "SBSC", "SAQC" },
+        { .08, { 3, 4, 8, 9 }, .08, 2 },
+        { 2.5, 6.0, .08, .5, .08, .45, .35 }, 64,
+    };
+    return e;
+}
+
 const Engine& funk() {
     static const Engine e {
         "FUNK BR", "short catchy calls and answers on a syncopated tamborzao grid, punchy notes, deliberate gaps",
@@ -397,6 +430,7 @@ const Engine& get(Style s) {
         case Style::trance: return trance();
         case Style::futureBass: return futureBass();
         case Style::ukGarage: return ukGarage();
+        case Style::automatic: return standard();
         default: return pop();
     }
 }

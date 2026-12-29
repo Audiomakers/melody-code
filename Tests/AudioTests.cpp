@@ -194,16 +194,64 @@ int main() {
         }
         return 0;
     }
+    // MC_SETS_FILE=<txt> MC_SETS_DIR=<folder>: lines "NAME style bpm melody chords bass dbM dbC dbB" rendered as full mixes
+    if (const char* sf = std::getenv("MC_SETS_FILE")) {
+        juce::StringArray lines; juce::File(sf).readLines(lines);
+        for (auto& line : lines) {
+            auto t = juce::StringArray::fromTokens(line, " ", ""); if (t.size() < 9) continue;
+            p.kit = 0; p.settings().style = (mc::Style) t[1].getIntValue(); p.settings().bars = 8; p.bpm = t[2].getIntValue();
+            p.setVibe(t.size() > 9 ? (mc::Vibe) t[9].getIntValue() : mc::Vibe::clean); p.generateAll();
+            Sets::audition(0, t[3].toRawUTF8(), t[6].getFloatValue());
+            Sets::audition(2, t[4].toRawUTF8(), t[7].getFloatValue());
+            Sets::audition(1, t[5].toRawUTF8(), t[8].getFloatValue());
+            p.renderWav(juce::File(std::getenv("MC_SETS_DIR")).getChildFile(t[0] + ".wav"), true);
+        }
+        for (int l = 0; l < 3; ++l) Sets::audition(l, nullptr);
+        return 0;
+    }
+    // MC_PATCH_DIR=<folder>: every sound on its own (M/C/B numbers of the audition list)
+    if (const char* dir = std::getenv("MC_PATCH_DIR")) {
+        const std::vector<const char*> lists[3] {
+            { "piano","rhodes_lead","fm_ep_lead","flute_soft","music_box","bleep","marimba","saw_lead","dark_lead","synth_brass",
+              "bell_glass","kalimba","vibraphone","celesta","trap_bell","acid","square_lead","whistle","pan_flute","ocarina",
+              "vocal_ah","fb_lead","sine_lead","steel_drum","koto","guitar_pluck","brass_stab","house_pluck","piano_lofi","chip_arp" },
+            { "sub_round","sub_warm","bass808","bass808_heavy","deep_bass","reese","pluck_bass","rolling","bass808_glide","bass808_short",
+              "reese_dirty","reese_soft","moog_bass","acid_bass","fm_bass","wobble","tech_bass","garage_bass","finger_bass","slap_bass",
+              "upright_bass","synth80_bass","square_bass","saw_sub_bass","funk_tum","hoover_bass","fb_bass","lofi_sub","trance_bass","donk" },
+            { "piano_chords","rhodes","fm_ep","soft_pluck","saw_stab","organ","string_pad","glass_pad","trance_chords","warm_pad",
+              "dark_pad","deep_stab","wurli","clav","church_organ","shimmer_pad","wide_pad","fb_chords","house_pluck_chords","piano_lofi_chords",
+              "clean_guitar","nylon","choir_ooh","juno_pad","m1_organ","pizzicato","harp","dark_choir","brass_pad","rave_stab" } };
+        const char* tag[] { "M", "B", "C" };
+        p.kit = 0; p.settings().style = mc::Style::pop; p.settings().bars = 4; p.bpm = 100;
+        p.setVibe(mc::Vibe::clean); p.generateAll();
+        for (int l = 0; l < 3; ++l)
+            for (size_t i = 0; i < lists[l].size(); ++i) {
+                Sets::audition(l, lists[l][i]);
+                p.renderWav(juce::File(dir).getChildFile(juce::String(tag[l]) + juce::String((int) i + 1) + " " + lists[l][i] + ".wav"), false, l);
+                Sets::audition(l, nullptr);
+            }
+        return 0;
+    }
+    // MC_COMPARE_DIR=<folder>: six PADRÃO loops (style and vibe neutral, 8 bars, 100 BPM), to hear the melody engine
+    if (const char* dir = std::getenv("MC_COMPARE_DIR")) {
+        for (int i = 0; i < 6; ++i) {
+            p.kit = 0; p.settings().style = mc::Style::automatic; p.settings().bars = 8; p.bpm = 100;
+            p.setVibe(mc::Vibe::clean); p.generateAll();
+            p.renderWav(juce::File(dir).getChildFile("melodia " + juce::String(i + 1) + ".wav"), true);
+        }
+        return 0;
+    }
     // MC_DEMO_DIR=<folder>: one full-mix WAV per sound set, in a style that suits it, plus its three stems
     if (const char* dir = std::getenv("MC_DEMO_DIR")) {
-        const mc::Style styles[] { mc::Style::pop, mc::Style::rnb, mc::Style::mpb, mc::Style::lofi, mc::Style::lofi, mc::Style::reggaeton,
-                                   mc::Style::techHouse, mc::Style::trance, mc::Style::melodicTechno, mc::Style::orchestral };
-        const int tempos[] { 96, 86, 92, 80, 80, 95, 126, 138, 124, 76 };
+        const mc::Style styles[] { mc::Style::pop, mc::Style::rnb, mc::Style::lofi, mc::Style::mpb, mc::Style::afrobeats, mc::Style::trap, mc::Style::drill,
+                                   mc::Style::house, mc::Style::deepHouse, mc::Style::melodicTechno, mc::Style::techHouse, mc::Style::futureBass, mc::Style::mpb, mc::Style::pop,
+                                   mc::Style::pop };
+        const int tempos[] { 92, 86, 80, 92, 105, 140, 142, 124, 122, 124, 126, 150, 80, 100, 130 };
         static_assert(std::size(styles) == Sets::kitCount && std::size(tempos) == Sets::kitCount);
         const char* stems[] { "melodia", "grave", "acordes" };
         for (int k = 0; k < Sets::kitCount; ++k) {
             p.kit = k; p.settings().style = styles[k]; p.settings().bars = 8; p.bpm = tempos[k];
-            p.setVibe(mc::Vibe::clean); p.generateAll();
+            p.setVibe(Sets::kit(k).vibe >= 0 ? (mc::Vibe) Sets::kit(k).vibe : mc::Vibe::clean); p.generateAll();
             if (std::getenv("MC_DEMO_VERBOSE")) {
                 const auto pt = p.pattern();
                 auto med = [](std::vector<mc::Note> v) { std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.pitch < b.pitch; }); return v.empty() ? 0 : v[v.size() / 2].pitch; };
@@ -217,11 +265,43 @@ int main() {
     }
     // MC_SNAPSHOT=<png>: picture of the editor (and of the settings panel next to it)
     if (const char* shot = std::getenv("MC_SNAPSHOT")) {
+        const float shotScale = std::getenv("MC_SNAPSHOT_SCALE") ? (float) std::atof(std::getenv("MC_SNAPSHOT_SCALE")) : 1.0f;
+        if (std::getenv("MC_SNAPSHOT_LINK")) {   // a fake Chord Code on channel 1, so the LINK look shows
+            AudioMakersLink::LinkState st;
+            st.source = "Chord Code"; st.sourceVersion = "2.0.0"; st.instance = "snapshot"; st.updated = juce::Time::currentTimeMillis(); st.serial = 7;
+            st.key = 0; st.keyName = "C"; st.scale = "naturalMinor"; st.scaleName = "Menor natural"; st.scaleNotes = { 0, 2, 3, 5, 7, 8, 10 };
+            st.bpm = 92; st.bars = 4; st.loopBeats = 16; st.style = "rnb";
+            auto chord = [](double a, double l, const char* n, int root, std::vector<int> notes, const char* deg, const char* fn) {
+                AudioMakersLink::LinkChord c; c.start = a; c.length = l; c.name = n; c.root = root; c.notes = notes; c.bass = notes.front(); c.degree = deg; c.function = fn; return c; };
+            st.chords = { chord(0, 4, "Cm9", 0, { 48, 55, 58, 62, 63 }, "i", "tonic"), chord(4, 2, "Abmaj7", 8, { 44, 55, 60, 63 }, "VI", "tonic"),
+                          chord(6, 2, "Bb6", 10, { 46, 55, 58, 62 }, "VII", "dominant"), chord(8, 4, "Fm9", 5, { 41, 56, 60, 63, 67 }, "iv", "subdominant"),
+                          chord(12, 2, "Abmaj7", 8, { 44, 55, 60, 63 }, "VI", "tonic"), chord(14, 1, "G7sus", 7, { 43, 53, 60, 62 }, "V", "dominant"),
+                          chord(15, 1, "G7", 7, { 43, 53, 59, 62 }, "V", "dominant") };
+            AudioMakersLink::write(1, st);
+            p.setLinkChannel(1);
+            juce::Thread::sleep(500);
+            p.pollLink();
+            p.generateAll();
+        }
         std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
-        auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, 1.0f);
+        ed->setSize(1600, 1000);
+        auto img = ed->createComponentSnapshot(ed->getLocalBounds(), true, shotScale);
         juce::PNGImageFormat png;
         juce::File file { juce::String(shot) }; file.deleteFile(); juce::FileOutputStream out(file);
         png.writeImageToStream(img, out);
+        if (auto* me = dynamic_cast<MelodyCodeEditor*>(ed.get())) {
+            me->showFxPage(true);
+            juce::File f = file.getSiblingFile(file.getFileNameWithoutExtension() + "-fx.png"); f.deleteFile();
+            juce::FileOutputStream o(f);
+            png.writeImageToStream(ed->createComponentSnapshot(ed->getLocalBounds(), true, shotScale), o);
+            me->showFxPage(false);
+        }
+        {
+            WelcomePanel welcome;
+            juce::File f = file.getSiblingFile(file.getFileNameWithoutExtension() + "-welcome.png"); f.deleteFile();
+            juce::FileOutputStream o(f);
+            png.writeImageToStream(welcome.createComponentSnapshot(welcome.getLocalBounds(), true, shotScale), o);
+        }
         // the settings and license panels on their own, next to the editor picture
         UpdateStatus update;
         SettingsPanel settings(p, update, {}, {}, {});
@@ -231,7 +311,7 @@ int main() {
         for (auto [panel, suffix] : { std::pair<juce::Component*, const char*> { &settings, "-settings.png" }, { &licensePanel, "-license.png" } }) {
             juce::File f = file.getSiblingFile(file.getFileNameWithoutExtension() + suffix); f.deleteFile();
             juce::FileOutputStream o(f);
-            png.writeImageToStream(panel->createComponentSnapshot(panel->getLocalBounds(), true, 1.0f), o);
+            png.writeImageToStream(panel->createComponentSnapshot(panel->getLocalBounds(), true, shotScale), o);
         }
         return 0;
     }

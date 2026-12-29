@@ -45,6 +45,8 @@ const Profile& profile(Style s) {
     static const std::map<Style, Profile> table {
         { Style::funkBR, { ccp::Style::funkBrasileiro, .45, .8, 3, 5, .9, .0, .15, false, false, .1, .05, 0, Texture::octaves, .15, {}, {},
             { {{0,3,root},{3,3,root},{6,2,octave},{10,2,root},{12,4,root}}, {{0,6,root},{6,2,octave},{8,6,root},{14,2,approach}} } } },
+        { Style::automatic, { ccp::Style::standard, .25, .9, 3, 7, .75, .03, .15, false, false, .25, .05, .1, Texture::thirds, .08, {}, {},
+            { {{0,8,root},{8,6,root},{14,2,approach}}, {{0,6,root},{6,2,fifth},{8,8,root}}, {{0,4,root},{4,4,root},{8,4,root},{12,4,octave}} } } },
         { Style::pop, { ccp::Style::pop, .3, .92, 3, 7, .8, .04, .15, false, false, .3, .06, .12, Texture::thirds, .12, {}, {},
             { {{0,8,root},{8,6,root},{14,2,approach}}, {{0,6,root},{6,2,fifth},{8,8,root}}, {{0,4,root},{4,4,root},{8,4,root},{12,4,octave}} } } },
         { Style::trap, { ccp::Style::trap, .35, .9, 3, 6, .85, .06, .12, false, false, .1, .05, .12, Texture::pedal, .2, {}, {},
@@ -149,8 +151,7 @@ ccp::GenerationSettings harmonySettings(Style style, int key, ccp::ScaleType sca
 Engine::Engine(uint32_t seed) : rng(seed), harmony(seed ^ 0x9e3779b9u) {}
 
 Style Engine::resolveStyle(Style s) {
-    if (s != Style::automatic) return s;
-    return (Style) dice(rng, 1, (int) Style::count - 1);
+    return s;   // PADRÃO is its own neutral engine, never a hidden genre
 }
 
 std::vector<int> Engine::chordPitchClasses(const ccp::Chord& c) {
@@ -290,11 +291,13 @@ void Engine::fitChords(Pattern& p) {
 // The chords, voiced around C4 (under the melody), in the genre's comping rhythm; changes follow the harmonic rhythm.
 std::vector<Note> Engine::compFor(const Pattern& p) {
     const auto& g = genre::get(p.style);
-    const auto& rhythm = pick(rng, g.comp);
+    const auto& mainRhythm = pick(rng, g.comp);
+    const auto& turnRhythm = pick(rng, g.comp);   // the 4th bar of each cycle may move differently (a turnaround)
     int melLo = 127; for (const auto& n : p.melody) melLo = std::min(melLo, n.pitch);
     const int top = std::clamp(melLo - 1, 62, 71);
     std::vector<Note> out;
     for (int b = 0; b < p.bars(); ++b) {
+        const auto& rhythm = (b % 4 == 3 && chance(rng) < .6) ? turnRhythm : mainRhythm;
         std::vector<int> starts;
         for (const auto& h : rhythm) starts.push_back(h.on);
         const int shift = b > 0 ? p.chordShift[(size_t) b] : 0;
@@ -318,6 +321,33 @@ std::vector<Note> Engine::compFor(const Pattern& p) {
                 if (segEnd >= end) break;
             }
         }
+    }
+    // the chords answer the melody's rhythm: some of its off-beat accents get a short chord hit with it
+    {
+        const auto line = topLine(p.melody);
+        std::vector<Note> extra;
+        for (const auto& n : line) {
+            if (n.start % ppq == 0 || n.length < step * 2 || chance(rng) > .35) continue;
+            bool near = false;
+            for (const auto& c : out) if (std::abs(c.start - n.start) < 2 * step) { near = true; break; }
+            if (near) continue;
+            // the hit replaces the held chord from here on: cut the notes that were ringing
+            for (auto& c : out) if (c.start < n.start && c.start + c.length > n.start) c.length = n.start - c.start - step / 8;
+            const auto& c = p.chordAt(n.start);
+            std::vector<int> v(c.notes.begin(), c.notes.begin() + c.noteCount);
+            std::sort(v.begin(), v.end());
+            while (!v.empty() && v.back() > top) { const int x = v.back() - 12; v.pop_back(); v.insert(v.begin(), x); std::sort(v.begin(), v.end()); }
+            while (!v.empty() && v.front() < 48) { const int x = v.front() + 12; v.erase(v.begin()); v.push_back(x); std::sort(v.begin(), v.end()); }
+            v.erase(std::unique(v.begin(), v.end()), v.end());
+            int end = p.lengthTicks();
+            for (const auto& o : out) if (o.start > n.start) end = std::min(end, o.start);
+            for (int t = n.start + step; t < end; t += step) if (p.chordIndexAt(t) != p.chordIndexAt(n.start)) { end = t; break; }
+            const int len = std::max(step, std::min(end - n.start, 4 * step) - step / 8);
+            for (int m : v) extra.push_back({ n.start, len, m, g.compVelocity + 4 });
+        }
+        out.insert(out.end(), extra.begin(), extra.end());
+        out.erase(std::remove_if(out.begin(), out.end(), [](const Note& x) { return x.length <= 0; }), out.end());
+        std::sort(out.begin(), out.end(), [](const Note& a, const Note& b) { return a.start != b.start ? a.start < b.start : a.pitch < b.pitch; });
     }
     applySwing(out, profile(p.style), p.settings.feel);
     return out;
@@ -413,6 +443,8 @@ Pattern Engine::newMelody(const Pattern& p, const Settings& s) {
     // same context (key, scale, chords, bass), a different musical idea from a new seed
     Pattern out = p;
     out.settings.role = s.role; out.settings.density = s.density; out.settings.range = s.range;
+    out.settings.densityLevel = s.densityLevel; out.settings.registerLevel = s.registerLevel; out.settings.leapLevel = s.leapLevel;
+    out.settings.repeatLevel = s.repeatLevel; out.settings.humanize = s.humanize;
     out.settings.feel = s.feel; out.settings.vibe = s.vibe;
     out.melody = melodyFor(out);
     if (s.feel != p.settings.feel) { out.bass = bassFor(out); out.chords = compFor(out); }
@@ -460,12 +492,29 @@ std::vector<uint8_t> midiBytes(const std::vector<Note>& notes, int bpm, int chan
     return out;
 }
 
+std::vector<Note> humanized(const std::vector<Note>& in, int level, uint32_t seed) {
+    if (level <= 0) return in;
+    static constexpr int timing[5] { 0, 8, 16, 26, 38 }, vel[5] { 0, 6, 12, 18, 26 };
+    const int l = std::clamp(level, 0, 4);
+    std::mt19937 r(seed ^ 0x48554d41u);
+    std::uniform_int_distribution<int> dt(-timing[l], timing[l]), dv(-vel[l], vel[l]);
+    std::vector<Note> out = in;
+    for (auto& n : out) {
+        const bool downbeat = n.start % ppq == 0;
+        const int shift = dt(r) / (downbeat ? 2 : 1) + (n.start % (ppq / 2) != 0 ? timing[l] / 3 : 0);   // off-beats sit a little late
+        n.start = std::max(0, n.start + shift);
+        n.length = std::max(step / 2, n.length - std::max(0, shift));
+        n.velocity = std::clamp(n.velocity + dv(r) + (downbeat ? vel[l] / 2 : 0), 20, 127);
+    }
+    return out;
+}
+
 const char* styleName(Style x) {
     static const char* n[] { "PADRÃO", "FUNK BR", "POP", "TRAP", "R&B", "REGGAETON", "HOUSE", "AFROBEATS", "ORQUESTRAL", "DRILL", "MPB", "LO-FI",
                              "DEEP HOUSE", "TECH HOUSE", "MELODIC TECHNO", "TRANCE", "FUTURE BASS", "UK GARAGE" };
     static_assert(std::size(n) == (size_t) Style::count);
     return n[(int) x];
 }
-const char* vibeName(Vibe x) { static const char* n[] { "LIMPO", "SONHADOR", "SOMBRIO", "FITA LO-FI", "ESPACIAL" }; return n[(int) x]; }
+const char* vibeName(Vibe x) { static const char* n[] { "LIMPO", "SONHADOR", "SOMBRIO", "FITA LO-FI", "ESPACIAL", "PADRÃO" }; return n[(int) x]; }
 const char* feelName(Feel x) { static const char* n[] { "RETO", "SWING", "TERCINA" }; return n[(int) x]; }
 }
