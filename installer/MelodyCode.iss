@@ -1,6 +1,6 @@
 ; Windows installer: Standalone in Program Files, VST3 in Common Files\VST3.
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.0.1"
 #endif
 #ifndef DistDir
   #define DistDir "..\dist"

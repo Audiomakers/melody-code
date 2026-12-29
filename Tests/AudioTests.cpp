@@ -232,6 +232,15 @@ int main() {
             }
         return 0;
     }
+    // MC_COMPARE_DIR=<folder>: six PADRÃO loops (style and vibe neutral, 8 bars, 100 BPM), to hear the melody engine
+    if (const char* dir = std::getenv("MC_COMPARE_DIR")) {
+        for (int i = 0; i < 6; ++i) {
+            p.kit = 0; p.settings().style = mc::Style::automatic; p.settings().bars = 8; p.bpm = 100;
+            p.setVibe(mc::Vibe::clean); p.generateAll();
+            p.renderWav(juce::File(dir).getChildFile("melodia " + juce::String(i + 1) + ".wav"), true);
+        }
+        return 0;
+    }
     // MC_DEMO_DIR=<folder>: one full-mix WAV per sound set, in a style that suits it, plus its three stems
     if (const char* dir = std::getenv("MC_DEMO_DIR")) {
         const mc::Style styles[] { mc::Style::pop, mc::Style::rnb, mc::Style::lofi, mc::Style::mpb, mc::Style::afrobeats, mc::Style::trap, mc::Style::drill,

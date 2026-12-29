@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.22)
 # set(... CACHE) is ignored, so Xcode targeted the runner's own macOS (26.x) and the
 # plugin refused to load on Sonoma/Ventura.
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum supported macOS version")
-project(MelodyCode VERSION 2.0.0 LANGUAGES C CXX)
+project(MelodyCode VERSION 2.0.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(MSVC)

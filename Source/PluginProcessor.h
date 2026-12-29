@@ -147,7 +147,7 @@ private:
     double position {};
     std::atomic<int> pendingAudition { -1 };
     std::atomic<bool> hostPlaying { false };
-    std::atomic<int> soundVibe { (int) mc::Vibe::dreamy };
+    std::atomic<int> soundVibe { (int) mc::Vibe::standard };
     bool wasRunning {};
     struct Off { int pitch, channel; double samplesLeft; };
     std::vector<Off> midiOffs;

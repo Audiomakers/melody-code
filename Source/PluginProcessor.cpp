@@ -14,6 +14,7 @@ namespace {
 Synth::Fx fxFor(mc::Vibe v) {
     Synth::Fx f;
     switch (v) {
+        case mc::Vibe::standard:   // PADRÃO: the plain sound, same as LIMPO
         case mc::Vibe::clean:   // close and clear: a small room, a light echo
             f.lowpass = 8000; f.chorus = 0.15f; f.delayMix = 0.08f; f.delayBeats = 0.75f; f.delayFeedback = 0.25f;
             f.reverbMix = 0.18f; f.reverbTime = 1.1f; f.reverbDamp = 0.35f; f.preDelayMs = 8; break;
@@ -651,7 +652,7 @@ mc::Pattern MelodyCodeProcessor::fromLink(const mc::Settings& s) {
     int bars = s.bars;
     if (follow.bars) bars = L.bars <= 2 ? 2 : L.bars <= 4 ? 4 : 8;
     p.settings.bars = bars;
-    p.style = s.style == mc::Style::automatic ? (shown.style == mc::Style::automatic ? mc::Style::pop : shown.style) : s.style;
+    p.style = s.style == mc::Style::automatic ? shown.style : s.style;
     if (follow.style) {
         auto norm = [](juce::String x) { return x.toUpperCase().removeCharacters(" -&").replace(juce::String::fromUTF8("Ã"), "A"); };
         for (int i = 1; i < (int) mc::Style::count; ++i)
@@ -764,7 +765,7 @@ void MelodyCodeProcessor::setStateInformation(const void* data, int size) {
     s.key = juce::jlimit(-1, 11, xml->getIntAttribute("key", -1));
     s.scale = juce::jlimit(-1, (int) ccp::ScaleType::count - 1, xml->getIntAttribute("scale", -1));
     s.style = (mc::Style) clampEnum("style", (int) mc::Style::count, 0);
-    s.vibe = (mc::Vibe) clampEnum("vibe", (int) mc::Vibe::count, 1);
+    s.vibe = (mc::Vibe) clampEnum("vibe", (int) mc::Vibe::count, (int) mc::Vibe::standard);
     s.feel = (mc::Feel) clampEnum("feel", (int) mc::Feel::count, 0);
     s.role = (mc::Role) clampEnum("role", (int) mc::Role::count, 0);
     s.density = (mc::Density) clampEnum("density", (int) mc::Density::count, 1);

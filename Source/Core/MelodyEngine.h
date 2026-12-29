@@ -23,7 +23,7 @@ constexpr int autoKey = -1, autoScale = -1;   // "PADRÃO": the engine picks
 enum class Style { automatic, funkBR, pop, trap, rnb, reggaeton, house, afrobeats, orchestral, drill, mpb, lofi,
                    deepHouse, techHouse, melodicTechno, trance, futureBass, ukGarage, count };
 // The vibe is the sound's aesthetic (effects); it never changes the notes.
-enum class Vibe { clean, dreamy, dark, tape, space, count };
+enum class Vibe { clean, dreamy, dark, tape, space, standard, count };   // standard (PADRÃO) last: saved ids stay
 enum class Feel { straight, swing, triplet, count };
 enum class Role { lead, hook, counter, count };
 enum class Density { low, mid, high, count };
@@ -40,7 +40,7 @@ struct Settings {
     int key { autoKey };            // 0..11 or autoKey
     int scale { autoScale };        // ccp::ScaleType index or autoScale
     Style style { Style::automatic };
-    Vibe vibe { Vibe::dreamy };
+    Vibe vibe { Vibe::standard };
     Feel feel { Feel::straight };
     Role role { Role::lead };
     Density density { Density::mid };
@@ -56,7 +56,7 @@ struct Settings {
 
 struct Pattern {
     Settings settings;
-    Style style { Style::pop };                         // resolved (never automatic)
+    Style style { Style::pop };                         // automatic = the neutral PADRÃO engine
     int key { 9 };                                      // resolved
     ccp::ScaleType scale { ccp::ScaleType::naturalMinor };   // resolved
     ccp::Progression progression;      // one chord per bar (a held chord repeats in the next bar)

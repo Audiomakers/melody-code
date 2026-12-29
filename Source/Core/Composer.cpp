@@ -50,6 +50,7 @@ const VibeTaste& vibeTaste(Vibe v) {
         /* dark   */ { 0.95, 1.10, 0.3, 0.0, 1.1, -5, { 1, 1, 3, 1, 2 }, 0.8 },
         /* tape   */ { 0.85, 1.25, 0.6, -0.3, 1.2, -2, { 2, 1, 2, 2, 2 }, 0.6 },
         /* space  */ { 0.60, 1.80, -0.6, 1.2, 1.6, 5, { 2, 3, 1, 1, 2 }, 0.4 },
+        /* padrão */ { 1.00, 1.00, 0.0, 0.0, 1.0, 0, { 1, 1, 1, 1, 1 }, 0.5 },   // neutral: changes nothing
     };
     return t[std::clamp((int) v, 0, (int) Vibe::count - 1)];
 }
@@ -132,6 +133,13 @@ int beatStrength(int tick) {   // 3 bar line, 2 beat 3, 1 beats 2/4, 0 off-beat
     if (inBar % ppq == 0) return 1;
     return 0;
 }
+
+// A chord change is a strong point too, wherever the harmonic rhythm puts it (anticipations included).
+bool chordChangeAt(const Context& ctx, int tick) {
+    if (!ctx.pat || ctx.pat->bars() <= 0 || tick <= 0) return false;
+    return ctx.pat->chordIndexAt(tick) != ctx.pat->chordIndexAt(tick - 1);
+}
+int strengthAt(const Context& ctx, int tick) { return std::max(beatStrength(tick), chordChangeAt(ctx, tick) ? 3 : 0); }
 
 /* ---------------------------------------------------------------- rhythm */
 struct Ev { int start, length; };
@@ -252,6 +260,9 @@ std::vector<Ev> makeRhythm(const Context& ctx, Rng& r, int bars, double densityS
 enum class Target { none, open, tonic, chord };
 struct PitchState {
     int prev = 0, prevInterval = 0, repeats = 0, lastInterval2 = 0;
+    double colour = 0;       // this melody's taste for tension notes on strong beats (9ths, 4ths, 6ths that resolve)
+    bool unresolved = false; // the previous note was a tension note: this one resolves it by step
+    bool wantLeap = false;   // the motif's signature leap goes here
 };
 
 int contourDir(int contour, double phase) {   // +1 up, -1 down
@@ -268,8 +279,9 @@ int choosePitch(const Context& ctx, Rng& r, const PitchState& st, int tick, int 
                 int lo, int hi, int centre) {
     const auto& W = pitchWeights();
     const auto chord = ctx.chordAt(tick);
-    const int strength = beatStrength(tick);
+    const int strength = strengthAt(ctx, tick);
     const bool strong = strength >= 2;
+    auto nearChord = [&](int m) { for (int d : { -2, -1, 1, 2 }) if (has(chord, wrap12(m + d))) return true; return false; };
     struct Cand { int m; double s; };
     std::vector<Cand> cand;
     for (int m = lo; m <= hi; ++m) {
@@ -284,11 +296,15 @@ int choosePitch(const Context& ctx, Rng& r, const PitchState& st, int tick, int 
                 // a suspension: the previous note held into the strong beat, resolving down by step later
                 const bool prepared = st.prev == m && inS;
                 s += prepared ? W.nonChordStrong + ctx.vibe.tension * 1.4 : W.nonChordStrong - (strength == 3 ? 1.0 : 0.0);
+                // colour: an in-scale tension a step from a chord tone, leaned on and then resolved (appoggiatura)
+                if (inS && nearChord(m) && target == Target::none) s += st.colour * W.colour;
             }
         } else if (ct) s += W.chordWeak * (strength == 1 ? 1.5 : 1.0);
         else if (inS && st.prev && std::abs(m - st.prev) <= 2) s += 2.0 * ctx.g->passing;   // passing / neighbour note (genre taste)
         if (st.prev) {
             const int iv = m - st.prev, a = std::abs(iv);
+            if (st.unresolved) s += (ct && a >= 1 && a <= 2) ? W.resolve : -W.resolve * .5;
+            if (st.wantLeap) s += (a >= 4 && a <= 9 && ct) ? W.signatureLeap : a <= 2 ? -1.0 : 0.0;
             if (a == 0) s += st.repeats >= 2 ? W.tooManyRepeats : W.repeat * (0.5 + ctx.style.literal);
             else if (a <= 2) s += W.step + ctx.vibe.stepBias;
             else if (a <= 4) s += W.third;
@@ -342,7 +358,7 @@ struct Motif {
 
 // Writes pitches for a rhythm placed at `offset`. Optional `shape` gives motif intervals to keep.
 std::vector<int> writePitches(const Context& ctx, Rng& r, PitchState& st, const std::vector<Ev>& rhythm, int offset,
-                              int contour, const std::vector<int>* shape, Target ending, int lift) {
+                              int contour, const std::vector<int>* shape, Target ending, int lift, int leapAt = -1) {
     std::vector<int> out;
     const int lo = ctx.reg.lo, hi = ctx.reg.hi, centre = std::clamp(ctx.reg.centre + lift, lo + 3, hi - 3);
     const int span = rhythm.empty() ? 1 : rhythm.back().start + rhythm.back().length;
@@ -363,9 +379,12 @@ std::vector<int> writePitches(const Context& ctx, Rng& r, PitchState& st, const 
             }
             if (U(r) < .5) { const int up = m + (has(chord, wrap12(m + 3)) ? 3 : 4); if (up <= hi && has(chord, wrap12(up))) m = up; }
         } else {
+            st.wantLeap = leapAt >= 0 && (int) i == leapAt;
             m = choosePitch(ctx, r, st, tick, dir, mi, t, lo, hi, centre);
         }
         const int iv = st.prev ? m - st.prev : 0;
+        st.unresolved = strengthAt(ctx, tick) >= 2 && !has(ctx.chordAt(tick), wrap12(m));
+        st.wantLeap = false;
         st.repeats = st.prev && iv == 0 ? st.repeats + 1 : 0;
         st.lastInterval2 = st.prevInterval;
         st.prevInterval = iv;
@@ -407,12 +426,13 @@ std::vector<Ev> varyRhythm(const Context& ctx, Rng& r, std::vector<Ev> rh) {
 }
 
 // Phrase plan: what each motif-sized unit does.
-enum class Unit { statement, sequence, develop, fragment, climax, open, cadence };
+enum class Unit { statement, sequence, develop, fragment, climax, open, cadence, answer, contrast };
 
 Unit unitOf(char c) {
     switch (c) {
         case 'Q': return Unit::sequence; case 'D': return Unit::develop; case 'F': return Unit::fragment;
-        case 'O': return Unit::open; case 'X': return Unit::climax; case 'C': return Unit::cadence; default: return Unit::statement;
+        case 'O': return Unit::open; case 'X': return Unit::climax; case 'C': return Unit::cadence;
+        case 'A': return Unit::answer; case 'B': return Unit::contrast; default: return Unit::statement;
     }
 }
 
@@ -429,6 +449,8 @@ std::vector<Unit> plan(const Context& ctx, Rng& r, int units) {
     const char* a = forms[(size_t) D(r, 0, (int) forms.size() - 1)];
     std::vector<Unit> out;
     for (int i = 0; i < 4; ++i) out.push_back(unitOf(a[i]));
+    // the second unit answers the first instead of copying it: same start, a different end (call and response)
+    if (out[1] == U_::statement && U(r) > ctx.style.literal * .6) out[1] = U_::answer;
     if (units == 4) return out;
     // 8 units: the first half ends open, the second half reaches the climax before its close
     const char* b = forms[(size_t) D(r, 0, (int) forms.size() - 1)];
@@ -462,8 +484,36 @@ std::vector<Note> writeOne(const Context& ctx, uint32_t seed) {
         std::sort(motif.rhythm.begin(), motif.rhythm.end(), [](const Ev& a, const Ev& b) { return a.start < b.start; });
         motif.rhythm.erase(std::unique(motif.rhythm.begin(), motif.rhythm.end(), [](const Ev& a, const Ev& b) { return a.start == b.start; }), motif.rhythm.end());
     }
+    // a push: one beat-3 (or bar-line) note arrives an 8th early, the off-beat accent people remember
+    if (motif.rhythm.size() >= 3 && U(r) < .25 + ctx.style.syncopation * .35) {
+        std::vector<size_t> can;
+        for (size_t i = 1; i < motif.rhythm.size(); ++i) {
+            const int t = motif.rhythm[i].start, early = t - ppq / 2;
+            if (beatStrength(t) >= 2 && motif.rhythm[i - 1].start < early - step) can.push_back(i);
+        }
+        if (!can.empty()) {
+            const size_t i = can[(size_t) D(r, 0, (int) can.size() - 1)];
+            const int early = motif.rhythm[i].start - ppq / 2;
+            motif.rhythm[i - 1].length = std::min(motif.rhythm[i - 1].length, early - motif.rhythm[i - 1].start);
+            motif.rhythm[i].length += ppq / 2; motif.rhythm[i].start = early;
+        }
+    }
+    // the timeline: a long motif note that runs over a chord change is split there, so the line moves with the harmony
+    for (size_t i = 0; i < motif.rhythm.size(); ++i) {
+        auto& e = motif.rhythm[i];
+        for (int t = e.start + step; t < e.start + e.length; t += step)
+            if (chordChangeAt(ctx, t) && t - e.start >= ppq / 2 && e.start + e.length - t >= ppq / 2) {
+                const Ev tail { t, e.start + e.length - t };
+                e.length = t - e.start;
+                motif.rhythm.insert(motif.rhythm.begin() + (long) i + 1, tail);
+                break;
+            }
+    }
 
     PitchState st;
+    st.colour = std::clamp(.15 + U(r) * .45 + ctx.vibe.tension * .1, 0.0, .8);
+    // the motif's signature leap: one clear jump (3rd to 6th) near the start, then the line steps back
+    const int leapAt = motif.rhythm.size() >= 3 ? D(r, 1, std::min<int>(3, (int) motif.rhythm.size() - 1)) : -1;
     std::vector<Note> out;
     const auto unitsPlan = plan(ctx, r, units);
     int prevSeqShift = 0;
@@ -479,7 +529,7 @@ std::vector<Note> writeOne(const Context& ctx, uint32_t seed) {
         if (kind == Unit::climax) lift = 4;
 
         if (u == 0) {
-            pitches = writePitches(ctx, r, st, rh, offset, motif.contour, nullptr, units == 1 ? Target::tonic : Target::none, 0);
+            pitches = writePitches(ctx, r, st, rh, offset, motif.contour, nullptr, units == 1 ? Target::tonic : Target::none, 0, leapAt);
             motif.pitch = pitches;
         } else {
             switch (kind) {
@@ -490,12 +540,50 @@ std::vector<Note> writeOne(const Context& ctx, uint32_t seed) {
                         const auto p = shiftDiatonic(ctx, motif.pitch, sh);
                         double fit = -0.3 * std::abs(sh);
                         for (size_t i = 0; i < p.size(); ++i)
-                            if (beatStrength(offset + rh[i].start) >= 2) fit += has(ctx.chordAt(offset + rh[i].start), wrap12(p[i])) ? 1.0 : -1.0;
+                            if (strengthAt(ctx, offset + rh[i].start) >= 2) fit += has(ctx.chordAt(offset + rh[i].start), wrap12(p[i])) ? 1.0 : -1.0;
                         if (fit > bestFit) { bestFit = fit; best = sh; }
                     }
                     if (!ctx.hook && U(r) > ctx.style.literal) rh = varyRhythm(ctx, r, rh);   // a hook keeps its rhythm
                     if (rh.size() == motif.rhythm.size()) pitches = shiftDiatonic(ctx, motif.pitch, best);
                     else { st.prev = st.prev; pitches = writePitches(ctx, r, st, rh, offset, motif.contour, &motif.pitch, ending, 0); }
+                    break;
+                }
+                case Unit::answer: {
+                    // call and response: the first half returns (fitted to the chord), the second half goes elsewhere
+                    const int half = motifBars * barTicks / 2;
+                    int best = 0; double bestFit = -1e9;
+                    for (int sh : { 0, -1, 1, -2, 2 }) {
+                        const auto p = shiftDiatonic(ctx, motif.pitch, sh);
+                        double fit = -0.3 * std::abs(sh);
+                        for (size_t i = 0; i < p.size(); ++i)
+                            if (rh[i].start < half && strengthAt(ctx, offset + rh[i].start) >= 2) fit += has(ctx.chordAt(offset + rh[i].start), wrap12(p[i])) ? 1.0 : -1.0;
+                        if (fit > bestFit) { bestFit = fit; best = sh; }
+                    }
+                    const auto head = shiftDiatonic(ctx, motif.pitch, best);
+                    std::vector<Ev> tail;
+                    for (size_t i = 0; i < rh.size(); ++i) {
+                        if (rh[i].start < half) { pitches.push_back(head[i]); continue; }
+                        tail.push_back(rh[i]);
+                    }
+                    if (!pitches.empty()) { st.prev = pitches.back(); st.prevInterval = pitches.size() > 1 ? pitches.back() - pitches[pitches.size() - 2] : 0; }
+                    if (U(r) < .5 && !tail.empty()) tail = varyRhythm(ctx, r, tail);
+                    // remove tail notes that the rhythm variation moved into the head
+                    tail.erase(std::remove_if(tail.begin(), tail.end(), [&](const Ev& e) { return e.start < half; }), tail.end());
+                    const int answerContour = motif.contour == 1 ? 2 : motif.contour == 2 ? 1 : motif.contour == 0 ? 4 : 0;
+                    const auto tp = writePitches(ctx, r, st, tail, offset, answerContour, nullptr, units == 4 && u == 1 ? Target::open : ending, 0);
+                    std::vector<Ev> nr;
+                    for (auto e : rh) if (e.start < half) nr.push_back(e);
+                    nr.insert(nr.end(), tail.begin(), tail.end());
+                    rh = nr;
+                    pitches.insert(pitches.end(), tp.begin(), tp.end());
+                    break;
+                }
+                case Unit::contrast: {
+                    // the B part: a new rhythm (busier or calmer), higher, a different direction
+                    const double dens = U(r) < .5 ? .7 : 1.35;
+                    rh = makeRhythm(ctx, r, motifBars, dens);
+                    const int c = (motif.contour + D(r, 1, 4)) % 5;
+                    pitches = writePitches(ctx, r, st, rh, offset, c, nullptr, ending, 3, rh.size() >= 3 ? 1 : -1);
                     break;
                 }
                 case Unit::sequence: {
@@ -505,7 +593,7 @@ std::vector<Note> writeOne(const Context& ctx, uint32_t seed) {
                     // keep strong beats consonant: nudge any clashing strong-beat note to the nearest chord tone
                     for (size_t i = 0; i < pitches.size(); ++i) {
                         const int t = offset + rh[i].start;
-                        if (beatStrength(t) >= 2 && !has(ctx.chordAt(t), wrap12(pitches[i]))) {
+                        if (strengthAt(ctx, t) >= 2 && !has(ctx.chordAt(t), wrap12(pitches[i]))) {
                             for (int d = 1; d <= 2; ++d) {
                                 if (has(ctx.chordAt(t), wrap12(pitches[i] - d)) && ctx.inScale(pitches[i] - d)) { pitches[i] -= d; break; }
                                 if (has(ctx.chordAt(t), wrap12(pitches[i] + d)) && ctx.inScale(pitches[i] + d)) { pitches[i] += d; break; }
@@ -579,6 +667,10 @@ void finish(const Context& ctx, std::vector<Note>& m) {
         int v = 88 + (bs == 3 ? 14 : bs == 2 ? 8 : bs == 1 ? 3 : -6) + (m[i].pitch == peak ? 6 : 0);
         m[i].velocity = std::clamp(v + (int) ((m[i].start * 2654435761u >> 28) % 7) - 3, 50, 120);
     }
+    // the timeline: a note does not ring into the next chord if it is not part of it
+    for (auto& n : m)
+        for (int t = n.start + step; t < n.start + n.length; t += step / 2)
+            if (chordChangeAt(ctx, t)) { if (!has(ctx.chordAt(t), wrap12(n.pitch))) n.length = t - n.start - step / 8; break; }
     m.erase(std::remove_if(m.begin(), m.end(), [&](const Note& n) { return n.start < 0 || n.start >= ctx.length || n.length <= 0; }), m.end());
 }
 } // namespace
@@ -603,9 +695,40 @@ double evaluate(const Pattern& p, const std::vector<Note>& m) {
     const auto ctx = makeContext(p, nullptr);
     double score = 0;
     // harmony on strong beats
-    int strong = 0, fit = 0;
-    for (auto& n : m) if (beatStrength(n.start) >= 2) { ++strong; fit += has(ctx.chordAt(n.start), wrap12(n.pitch)) ? 1 : 0; }
-    score += W.harmonic * (strong ? (double) fit / strong : .5);
+    // (a few resolved tension notes are welcome: full marks from 80% chord tones; an unresolved one costs)
+    int strong = 0, fit = 0, unresolved = 0;
+    for (size_t i = 0; i < m.size(); ++i) {
+        const auto& n = m[i];
+        if (strengthAt(ctx, n.start) < 2) continue;
+        ++strong;
+        if (has(ctx.chordAt(n.start), wrap12(n.pitch))) { ++fit; continue; }
+        const bool res = i + 1 < m.size() && std::abs(m[i + 1].pitch - n.pitch) <= 2 && m[i + 1].pitch != n.pitch
+                         && has(ctx.chordAt(m[i + 1].start), wrap12(m[i + 1].pitch));
+        unresolved += !res;
+    }
+    score += W.harmonic * (strong ? std::min(1.0, (double) fit / strong / .8) : .5) - 1.5 * unresolved;
+    // notes that ring over a chord change into a clash do not respect the timeline
+    for (const auto& n : m)
+        for (int t = n.start + step; t < n.start + n.length; t += step)
+            if (chordChangeAt(ctx, t)) { if (!has(ctx.chordAt(t), wrap12(n.pitch))) score -= 1.0; break; }
+    // interest: a melody people remember has a few different notes, mixed intervals and at least one leap
+    {
+        std::vector<int> pcs, classes; int steps = 0, ivs = 0; bool leap = false;
+        for (size_t i = 0; i < m.size(); ++i) {
+            if (!has(pcs, m[i].pitch)) pcs.push_back(m[i].pitch);
+            if (!i) continue;
+            const int a = std::abs(m[i].pitch - m[i - 1].pitch);
+            const int cl = a == 0 ? 0 : a <= 2 ? 1 : a <= 4 ? 2 : a <= 7 ? 3 : 4;
+            if (!has(classes, cl)) classes.push_back(cl);
+            ++ivs; steps += a >= 1 && a <= 2; leap |= a >= 4;
+        }
+        const int want = ctx.bars >= 4 ? 6 : 4;
+        double x = (int) pcs.size() >= want ? .5 : -.6 * (want - (int) pcs.size());
+        x += classes.size() >= 4 ? .5 : classes.size() == 3 ? 0 : -1;
+        x += leap ? .5 : -1.5;
+        if (ivs && (double) steps / ivs > .8) x -= 1;
+        score += W.interest * x;
+    }
     // rhythm variety
     std::vector<int> lens, gaps;
     for (size_t i = 0; i < m.size(); ++i) { lens.push_back(m[i].length / (step / 3)); if (i) gaps.push_back(m[i].start - m[i - 1].start); }

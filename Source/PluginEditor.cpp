@@ -678,8 +678,8 @@ MelodyCodeEditor::MelodyCodeEditor(MelodyCodeProcessor& p) : AudioProcessorEdito
     keyChip.label = "TOM"; scaleChip.label = "ESCALA"; styleChip.label = "ESTILO"; vibeChip.label = "CLIMA";
     keyChip.help = utf8("TOM: a nota que soa como casa. Padrão sorteia um tom a cada GERAR. Com o LINK seguindo o Chord Code, vem dele (ícone de corrente).");
     scaleChip.help = utf8("ESCALA: Maior aberta e alegre, Menor natural mais triste, Dórica jazzy, Frígia sombria. Vale no próximo GERAR.");
-    styleChip.help = utf8("ESTILO: o gênero decide o ritmo da melodia, a levada dos acordes e o grave. Vale no próximo GERAR.");
-    vibeChip.help = utf8("CLIMA: a estética do som (limpo, sonhador, sombrio, fita lo-fi, espacial). Muda o som na hora e o caráter das frases no próximo GERAR.");
+    styleChip.help = utf8("ESTILO: o gênero decide o ritmo da melodia, a levada dos acordes e o grave. PADRÃO é neutro, sem jeito de gênero. Vale no próximo GERAR.");
+    vibeChip.help = utf8("CLIMA: a estética do som (padrão, limpo, sonhador, sombrio, fita lo-fi, espacial). Muda o som na hora e o caráter das frases no próximo GERAR.");
     const std::array<mui::ChoiceChip*, 4> chips { &keyChip, &scaleChip, &styleChip, &vibeChip };
     for (int i = 0; i < 4; ++i) {
         auto* chip = chips[(size_t) i];
@@ -892,10 +892,10 @@ void MelodyCodeEditor::syncControls() {
         keyChip.value = noteNames[s.key < 0 ? pat.key : juce::jlimit(0, 11, s.key)];
         scaleChip.value = AMUI::displayCase(utf8(ccp::scaleName(s.scale < 0 ? pat.scale : (ccp::ScaleType) s.scale)));
     }
-    styleChip.value = AMUI::displayCase(utf8(mc::styleName(s.style == mc::Style::automatic ? pat.style : s.style)));
+    styleChip.value = AMUI::displayCase(utf8(mc::styleName(s.style)));
     keyChip.label = !followKey && s.key < 0 ? utf8("TOM · PADRÃO") : juce::String("TOM");
     scaleChip.label = !followKey && s.scale < 0 ? utf8("ESCALA · PADRÃO") : juce::String("ESCALA");
-    styleChip.label = s.style == mc::Style::automatic ? utf8("ESTILO · PADRÃO") : juce::String("ESTILO");
+    styleChip.label = juce::String("ESTILO");
     vibeChip.value = AMUI::displayCase(utf8(mc::vibeName(s.vibe)));
     for (auto* c : { &keyChip, &scaleChip, &styleChip, &vibeChip }) c->repaint();
 
@@ -1025,9 +1025,11 @@ void MelodyCodeEditor::showMenu(int which, juce::Component& target) {
         m.addItem(1, utf8("Padrão (do estilo)"), true, s.scale < 0);
         for (int i = 0; i < (int) ccp::ScaleType::count; ++i) m.addItem(i + 2, AMUI::displayCase(utf8(ccp::scaleName((ccp::ScaleType) i))), true, s.scale == i);
     } else if (which == 2) {
-        for (int i = 0; i < (int) mc::Style::count; ++i) m.addItem(i + 1, i == 0 ? utf8("Padrão (sorteia)") : AMUI::displayCase(utf8(mc::styleName((mc::Style) i))), true, (int) s.style == i);
+        for (int i = 0; i < (int) mc::Style::count; ++i) m.addItem(i + 1, i == 0 ? utf8("Padrão (neutro, sem gênero)") : AMUI::displayCase(utf8(mc::styleName((mc::Style) i))), true, (int) s.style == i);
     } else {
-        for (int i = 0; i < (int) mc::Vibe::count; ++i) m.addItem(i + 1, AMUI::displayCase(utf8(mc::vibeName((mc::Vibe) i))), true, (int) s.vibe == i);
+        m.addItem((int) mc::Vibe::standard + 1, utf8("Padrão (neutro)"), true, s.vibe == mc::Vibe::standard);
+        m.addSeparator();
+        for (int i = 0; i < (int) mc::Vibe::standard; ++i) m.addItem(i + 1, AMUI::displayCase(utf8(mc::vibeName((mc::Vibe) i))), true, (int) s.vibe == i);
     }
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target).withMinimumWidth(target.getWidth() * getWidth() / Theme::width),
                     [safe = juce::Component::SafePointer<MelodyCodeEditor>(this), which](int r) {
